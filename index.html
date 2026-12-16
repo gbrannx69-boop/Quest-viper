@@ -114,14 +114,14 @@
   <p id="how">Fly the Viper through the volcano planet and the space fortress.
     Grab <b>orange capsules</b> to advance the power meter, then cash it in:
     <b>SPEED · MISSILE · DOUBLE · LASER · OPTION · SHIELD</b>.<br>
-    <b>VR:</b> thumbstick flies · trigger fires · grip / A activates power.<br>
+    <b>VR:</b> LEFT thumbstick flies · RIGHT trigger fires · RIGHT grip / A power · B/Y pause.<br>
     <b>Flat:</b> arrows / WASD · SPACE fires · X activates power.</p>
   <div class="btnRow">
     <button id="startBtn" type="button">▶ START</button>
     <button id="vrBtn" type="button">ENTER VR</button>
   </div>
   <div id="vrErr"></div>
-  <div id="ver">BUILD v1.1 · 16 DEC 2026 · 72Hz</div>
+  <div id="ver">BUILD v1.2 · 16 DEC 2026 · 72Hz</div>
 </div></div>
 <div id="err"></div>
 
@@ -151,7 +151,7 @@ var scene=new THREE.Scene();
 scene.fog=new THREE.FogExp2(0x35124a,0.0033); /* atmospheric haze: edges melt away, never clip */
 var camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.1,1100);
 camera.position.set(0,1.45,0);
-var rig=new THREE.Group(); rig.position.set(0,0,16); /* play plane well back: ship small against huge scenery */ rig.add(camera); scene.add(rig);
+var rig=new THREE.Group(); rig.position.set(0,0,22); /* play plane well back: ship small against huge scenery */ rig.add(camera); scene.add(rig);
 var world=new THREE.Group(); scene.add(world);   /* everything in the diorama */
 
 scene.add(new THREE.HemisphereLight(0xbfd4ff,0x3a1408,1.05));
@@ -162,7 +162,7 @@ function fitCamera(){
   var a=innerWidth/innerHeight;
   camera.aspect=a;
   /* keep the ~19-unit-wide playfield in frame on portrait phones */
-  var dist=clamp(10.5/(Math.tan(29*Math.PI/180)*a),16,34);
+  var dist=clamp(10.5/(Math.tan(29*Math.PI/180)*a),22,34);
   if(!renderer.xr.isPresenting) rig.position.z=dist;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
@@ -237,8 +237,8 @@ function glowSprite(color,scale,opacity){
   s.scale.set(scale,scale,1);return s;
 }
 /* ============================== SCENERY: HUGE BACKGROUND ============================== */
-/* Depth plan (camera z≈16, play plane z=0):
-   foreground z=+9..12 whips past CLOSE to the face · ridges z=-14 ·
+/* Depth plan (camera z≈22, play plane z=0):
+   foreground z=+15..18 whips past CLOSE to the face · ridges z=-14 ·
    mountain ranges z=-55/-95/-150, volcano z=-185, planet z=-265,
    sky z=-400 — enormous, slow, and dissolving into haze. */
 var sky1=mesh(new THREE.PlaneGeometry(1500,700),
@@ -372,7 +372,7 @@ bg2.add(planet2,planet2Glow);
 var rangeSpace=mountainRange(-82,36,0x22345e,9,310,.045,false); bg2.add(rangeSpace);
 
 /* ============================== FOREGROUND: SCENERY CLOSE TO YOU ============================== */
-/* Big dark spires / girders at z=+5..7, only ~5 units from the player's face,
+/* Big dark spires / girders at z=+15..18, only ~5 units from the player's face,
    whipping past at >2x scroll speed. Mostly top/bottom so they frame the
    action and rake past the edges of vision instead of hiding the ship. */
 var fgPool=[];
@@ -424,7 +424,7 @@ for(var fgi=0;fgi<16;fgi++){
   var rock=makeFgRock(), girder=makeFgGirder();
   var holder=new THREE.Group(); holder.add(rock,girder); world.add(holder);
   fgPool.push({holder:holder,rock:rock,girder:girder,
-    x:rand(-36,36),top:Math.random()<.42,z:rand(9.2,12.2),spin:rand(-.05,.05)});
+    x:rand(-36,36),top:Math.random()<.42,z:rand(14.7,17.7),spin:rand(-.05,.05)});
 }
 function placeFg(f,stage){
   f.rock.visible=(stage===1); f.girder.visible=(stage===2);
@@ -437,7 +437,7 @@ function placeFg(f,stage){
 /* near dust motes rushing past the face for speed */
 var dustGeo=new THREE.BufferGeometry();
 var dustPos=new Float32Array(240*3);
-for(var di=0;di<240;di++){dustPos[di*3]=rand(-21,21);dustPos[di*3+1]=rand(-7,7);dustPos[di*3+2]=rand(5,13.5);}
+for(var di=0;di<240;di++){dustPos[di*3]=rand(-21,21);dustPos[di*3+1]=rand(-7,7);dustPos[di*3+2]=rand(10.5,19);}
 dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3));
 var dust=new THREE.Points(dustGeo,new THREE.PointsMaterial({size:.16,map:glowTex,color:0xffd9a0,
   transparent:true,opacity:.75,depthWrite:false,blending:THREE.AdditiveBlending}));
@@ -463,84 +463,160 @@ try{
   var pmrem=new THREE.PMREMGenerator(renderer);
   ENV_TEX=pmrem.fromEquirectangular(envTex).texture;
 }catch(e){ENV_TEX=null;}
-function metalMat(c,rough,ei){
-  return new THREE.MeshStandardMaterial({color:c,roughness:rough,metalness:.95,
+function metalMat(c,rough,ei,metal){
+  return new THREE.MeshStandardMaterial({color:c,roughness:rough,
+    metalness:(metal==null?.95:metal),
     envMap:ENV_TEX,envMapIntensity:ei||1.55});
 }
-function triWing(sign,len,span,material){
-  /* flat swept triangle: root at the fuselage, point swept back and out */
+function flatPanel(points,thickness,material){
+  /* points are [x, z] in ship space: a flat swept panel (wing / tailplane) */
   var sh=new THREE.Shape();
-  sh.moveTo(.5,0); sh.lineTo(-len,sign*span); sh.lineTo(-len-.08,0); sh.closePath();
-  var geo=new THREE.ExtrudeGeometry(sh,{depth:.05,bevelEnabled:false});
-  geo.translate(0,0,-.025);
+  sh.moveTo(points[0][0],points[0][1]);
+  for(var i=1;i<points.length;i++)sh.lineTo(points[i][0],points[i][1]);
+  sh.closePath();
+  var geo=new THREE.ExtrudeGeometry(sh,{depth:thickness,bevelEnabled:false});
+  geo.translate(0,0,-thickness/2);
   var m=new THREE.Mesh(geo,material);
-  m.rotation.x=Math.PI/2;   /* shape plane -> horizontal, span out along z */
+  m.rotation.x=Math.PI/2;   /* shape plane -> horizontal: shape y becomes span z */
   return m;
 }
 function buildShip(){
+  /* Modern jet fighter, ready for space: stealth-grey metallic finish,
+     bubble canopy, side intakes, a proper pair of swept wings, twin
+     canted tail fins, twin engine nozzles. Nose points +x, wings span z. */
   var g=new THREE.Group();
-  var chrome=metalMat(0xd9e2ee,.16);
-  var gunmetal=metalMat(0x4d5a70,.3);
-  var crimson=metalMat(0xc81e3a,.24);
-  /* fuselage: lathed dart profile, needle nose to tapered tail */
-  var prof=[[0.012,1.62],[0.09,1.3],[0.17,0.85],[0.25,0.3],[0.29,-0.25],
-            [0.26,-0.8],[0.19,-1.22],[0.14,-1.45]].map(function(pt){
+  var stealth=metalMat(0x9aa6b8,.36,1.2,.68);    /* metallic grey airframe */
+  var darkGrey=metalMat(0x46536a,.42,1.0,.7);
+  var accent=metalMat(0xc81e3a,.28,1.3,.6);      /* crimson markings */
+  var panelLine=metalMat(0x2c3547,.5,.7,.6);
+  var intakeDark=new THREE.MeshStandardMaterial({color:0x0a0e16,roughness:.9,metalness:.3});
+
+  /* fuselage: lathed, long needle nose to a broad twin-engine tail */
+  var prof=[[0.012,1.95],[0.07,1.65],[0.14,1.25],[0.22,0.75],[0.30,0.15],
+            [0.34,-0.45],[0.33,-1.05],[0.28,-1.5],[0.24,-1.75]].map(function(pt){
     return new THREE.Vector2(pt[0],pt[1]);});
-  var body=new THREE.Mesh(new THREE.LatheGeometry(prof,26),chrome);
-  body.rotation.z=-Math.PI/2; body.scale.set(1,1,.78); g.add(body);
-  /* crimson nose spike + accent rings */
-  var spike=mesh(new THREE.ConeGeometry(.055,.5,10),crimson,1.82,0,0);
-  spike.rotation.z=-Math.PI/2; g.add(spike);
-  [[-0.18,crimson,.295],[0.55,gunmetal,.245]].forEach(function(r){
-    var ring=mesh(new THREE.TorusGeometry(r[2],.028,8,28),r[1],r[0],0,0);
-    ring.rotation.y=Math.PI/2; ring.scale.set(1,1,.78); g.add(ring);});
-  /* teardrop canopy, glossy smoked cyan */
-  var canopy=mesh(new THREE.SphereGeometry(.17,18,12),
-    new THREE.MeshStandardMaterial({color:0x0e4a66,roughness:.08,metalness:.9,
-      envMap:ENV_TEX,envMapIntensity:1.9,emissive:0x06384a,emissiveIntensity:.7}),
-    .48,.16,0);
-  canopy.scale.set(2.3,.62,.82); g.add(canopy);
-  /* dorsal fin: small swept triangle standing up at the tail */
-  var finShape=new THREE.Shape();
-  finShape.moveTo(.15,0); finShape.lineTo(-.72,.5); finShape.lineTo(-.95,0); finShape.closePath();
-  var finGeo=new THREE.ExtrudeGeometry(finShape,{depth:.05,bevelEnabled:false});
-  finGeo.translate(0,0,-.025);
-  var fin=new THREE.Mesh(finGeo,crimson); fin.position.set(-.4,.16,0); g.add(fin);
-  /* belly intake scoop */
-  var scoop=mesh(new THREE.BoxGeometry(.85,.13,.3),gunmetal,-.25,-.26,0);
-  scoop.rotation.z=.06; g.add(scoop);
-  /* exhaust nozzle + glow */
-  var nozzle=mesh(new THREE.CylinderGeometry(.13,.19,.38,14),gunmetal,-1.55,0,0);
-  nozzle.rotation.z=Math.PI/2; g.add(nozzle);
-  var engine=glowSprite(0x57c8ff,1.05,.95); engine.position.set(-1.85,0,0); g.add(engine);
-  /* small triangular wings on pivots — they tilt with vertical movement */
-  var wings=[];
-  [-1,1].forEach(function(sign){
-    var pivot=new THREE.Group(); pivot.position.set(-.28,-.05,sign*.13);
-    pivot.add(triWing(sign,.95,1.08,gunmetal));
-    var tip=glowSprite(sign>0?0x57e6ff:0xff4455,.5,.9);
-    tip.position.set(-.95,0,sign*1.06); pivot.add(tip);
-    g.add(pivot); wings.push({pivot:pivot,sign:sign,factor:1});
-    /* tiny canard triangles near the nose, tilting at half rate */
-    var cp=new THREE.Group(); cp.position.set(.78,-.03,sign*.1);
-    cp.add(triWing(sign,.5,.52,crimson));
-    g.add(cp); wings.push({pivot:cp,sign:sign,factor:.5});
+  var body=new THREE.Mesh(new THREE.LatheGeometry(prof,28),stealth);
+  body.rotation.z=-Math.PI/2; body.scale.set(1,1,.9); g.add(body);
+  /* dark radome tip + pitot spike */
+  var radome=mesh(new THREE.ConeGeometry(.075,.5,12),darkGrey,1.78,0,0);
+  radome.rotation.z=-Math.PI/2; g.add(radome);
+  var pitot=mesh(new THREE.CylinderGeometry(.012,.012,.42,6),panelLine,2.18,0,0);
+  pitot.rotation.z=Math.PI/2; g.add(pitot);
+  /* panel-line rings around the airframe */
+  [[0.95,.205],[0.25,.315],[-0.55,.345],[-1.2,.315]].forEach(function(r){
+    var ring=mesh(new THREE.TorusGeometry(r[1],.013,6,30),panelLine,r[0],0,0);
+    ring.rotation.y=Math.PI/2; ring.scale.set(.9,1,1); g.add(ring);});
+  /* accent cheatlines along both flanks */
+  [-1,1].forEach(function(s){
+    var stripe=mesh(new THREE.BoxGeometry(1.9,.05,.02),accent,-.25,.07,s*.30);
+    stripe.rotation.y=s*.05; g.add(stripe);
+    var stripe2=mesh(new THREE.BoxGeometry(1.1,.035,.02),darkGrey,.55,-.1,s*.245);
+    g.add(stripe2);
   });
-  g.userData.engine=engine;
+  /* bubble canopy + raised spine running back to the tail */
+  var canopy=mesh(new THREE.SphereGeometry(.21,20,14),
+    new THREE.MeshStandardMaterial({color:0x0e4a66,roughness:.07,metalness:.9,
+      envMap:ENV_TEX,envMapIntensity:2.0,emissive:0x06384a,emissiveIntensity:.75}),
+    .72,.23,0);
+  canopy.scale.set(2.05,.68,.78); g.add(canopy);
+  var canopyFrame=mesh(new THREE.TorusGeometry(.155,.018,6,20),darkGrey,.98,.24,0);
+  canopyFrame.rotation.y=Math.PI/2; canopyFrame.scale.set(.85,1,1); g.add(canopyFrame);
+  var spine=mesh(new THREE.SphereGeometry(.18,14,10),darkGrey,-.55,.22,0);
+  spine.scale.set(3.4,.55,.75); g.add(spine);
+
+  var wings=[];   /* pivots for a slight symmetric flex when climbing/diving */
+  [-1,1].forEach(function(s){
+    /* side intake with a dark mouth and accent lip */
+    var intake=mesh(new THREE.BoxGeometry(1.05,.34,.3),darkGrey,-.15,-.13,s*.34);
+    intake.rotation.y=-s*.07; g.add(intake);
+    g.add(mesh(new THREE.BoxGeometry(.07,.26,.24),intakeDark,.39,-.13,s*.37));
+    g.add(mesh(new THREE.BoxGeometry(.05,.36,.32),accent,.36,-.13,s*.35));
+
+    /* MAIN WING — one of the pair, swept trapezoid */
+    var pivot=new THREE.Group(); pivot.position.set(0,-.06,0);
+    pivot.add(flatPanel([[.55,s*.16],[-.85,s*1.62],[-1.3,s*1.62],[-1.38,s*.18]],.07,stealth));
+    /* accent stripe + roundel marking on the wing top */
+    var wStripe=mesh(new THREE.BoxGeometry(.09,.02,1.2),accent,-1.02,.045,s*.95);
+    wStripe.rotation.y=-s*.42; pivot.add(wStripe);
+    [[.17,accent],[.115,metalMat(0xf2f4f8,.4,1,.4)],[.06,metalMat(0x1450c8,.4,1,.4)]]
+      .forEach(function(rd,i){
+        var disc=mesh(new THREE.CircleGeometry(rd[0],20),rd[1],-.82,.04+i*.004,s*1.08);
+        disc.rotation.x=-Math.PI/2; pivot.add(disc);});
+    /* underwing missile pod */
+    var pod=mesh(new THREE.CylinderGeometry(.09,.09,.85,10),darkGrey,-.72,-.2,s*1.0);
+    pod.rotation.z=Math.PI/2; pivot.add(pod);
+    var podTip=mesh(new THREE.ConeGeometry(.09,.26,10),accent,-.18,-.2,s*1.0);
+    podTip.rotation.z=-Math.PI/2; pivot.add(podTip);
+    var pylon=mesh(new THREE.BoxGeometry(.3,.14,.05),darkGrey,-.72,-.1,s*1.0);
+    pivot.add(pylon);
+    /* navigation light: green starboard (toward viewer), red port */
+    var nav=glowSprite(s>0?0x2eff7a:0xff3344,.42,.95);
+    nav.position.set(-1.08,0,s*1.66); pivot.add(nav);
+    g.add(pivot); wings.push({pivot:pivot,sign:s,factor:1});
+
+    /* tailplane — smaller swept pair at the rear */
+    var tp=new THREE.Group(); tp.position.set(0,-.02,0);
+    tp.add(flatPanel([[-1.02,s*.14],[-1.6,s*.94],[-1.9,s*.94],[-1.88,s*.16]],.055,darkGrey));
+    g.add(tp); wings.push({pivot:tp,sign:s,factor:.6});
+
+    /* twin canted vertical tail fins */
+    var finShape=new THREE.Shape();
+    finShape.moveTo(-.72,0); finShape.lineTo(-1.5,.64);
+    finShape.lineTo(-1.86,.64); finShape.lineTo(-1.84,0); finShape.closePath();
+    var finGeo=new THREE.ExtrudeGeometry(finShape,{depth:.06,bevelEnabled:false});
+    finGeo.translate(0,0,-.03);
+    var fin=new THREE.Mesh(finGeo,stealth);
+    fin.position.set(0,.14,s*.3); fin.rotation.x=s*.3; g.add(fin);
+    var finTip=mesh(new THREE.BoxGeometry(.4,.09,.075),accent,-1.68,.72,s*.49);
+    finTip.rotation.x=s*.3; g.add(finTip);
+  });
+  /* ventral strake under the tail */
+  var ventralShape=new THREE.Shape();
+  ventralShape.moveTo(-.95,0); ventralShape.lineTo(-1.8,-.42);
+  ventralShape.lineTo(-1.88,0); ventralShape.closePath();
+  var ventralGeo=new THREE.ExtrudeGeometry(ventralShape,{depth:.05,bevelEnabled:false});
+  ventralGeo.translate(0,0,-.025);
+  var ventral=new THREE.Mesh(ventralGeo,darkGrey);
+  ventral.position.set(0,-.18,0); g.add(ventral);
+  /* nose cannon */
+  var cannon=mesh(new THREE.CylinderGeometry(.035,.045,.4,8),panelLine,1.05,-.14,.17);
+  cannon.rotation.z=Math.PI/2; g.add(cannon);
+
+  /* TWIN engine nozzles with afterburner flames + glow */
+  var engines=[],flames=[];
+  [-1,1].forEach(function(s){
+    var nozzle=mesh(new THREE.CylinderGeometry(.165,.125,.36,16),darkGrey,-1.84,0,s*.17);
+    nozzle.rotation.z=Math.PI/2; g.add(nozzle);
+    var nozzleLip=mesh(new THREE.TorusGeometry(.16,.028,8,18),accent,-2.0,0,s*.17);
+    nozzleLip.rotation.y=Math.PI/2; g.add(nozzleLip);
+    var flame=mesh(new THREE.ConeGeometry(.13,.78,12),
+      new THREE.MeshBasicMaterial({color:0x57c8ff,transparent:true,opacity:.4,
+        depthWrite:false,blending:THREE.AdditiveBlending}),-2.36,0,s*.17);
+    flame.rotation.z=Math.PI/2; g.add(flame); flames.push(flame);
+    var glow=glowSprite(0x57c8ff,.62,.95); glow.position.set(-2.06,0,s*.17);
+    g.add(glow); engines.push(glow);
+  });
+  g.userData.engines=engines;
+  g.userData.flames=flames;
   g.userData.wings=wings;
   return g;
 }
-var shipAnim={bank:0,pitch:0,wing:0};
+var shipAnim={bank:0,wing:0};
 function applyWingTilt(){
+  /* slight symmetric wing flex only — the fuselage itself stays level */
   ship.userData.wings.forEach(function(w){
     w.pivot.rotation.x=-w.sign*shipAnim.wing*w.factor;
   });
 }
-var ship=buildShip(); ship.scale.setScalar(.95); world.add(ship);
+function pulseEngines(k){
+  ship.userData.engines.forEach(function(e){e.scale.set(.62*k,.62*k,1);});
+  ship.userData.flames.forEach(function(f){f.scale.set(1,k,1);});
+}
+var ship=buildShip(); ship.scale.setScalar(.85); world.add(ship);
 var shieldMesh=mesh(new THREE.SphereGeometry(1.05,18,12,0,Math.PI),
   new THREE.MeshBasicMaterial({color:0x57e6ff,transparent:true,opacity:.3,
     depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));
-shieldMesh.rotation.y=Math.PI/2; shieldMesh.scale.set(1,1,1.5); shieldMesh.visible=false; ship.add(shieldMesh);
+shieldMesh.rotation.y=Math.PI/2; shieldMesh.scale.set(1.55,.95,1.3); shieldMesh.visible=false; ship.add(shieldMesh);
 
 var optionPool=[];
 for(var oi=0;oi<4;oi++){
@@ -729,9 +805,9 @@ function makePanel(w,h,pw,ph){
   return m;
 }
 var titlePanel=makePanel(12,7.1,1024,604);
-titlePanel.position.set(0,.2,6); titlePanel.visible=false; world.add(titlePanel);
+titlePanel.position.set(0,.2,11); titlePanel.visible=false; world.add(titlePanel);
 var hudPanel=makePanel(15,1.9,1280,164);
-hudPanel.position.set(0,-6.4,5); hudPanel.rotation.x=-.32; hudPanel.visible=false; world.add(hudPanel);
+hudPanel.position.set(0,-6.4,10.5); hudPanel.rotation.x=-.32; hudPanel.visible=false; world.add(hudPanel);
 function drawTitlePanel(lines){
   var g=titlePanel.userData.ctx,W=1024,H=604;
   g.fillStyle='rgba(6,4,30,0.92)';g.fillRect(0,0,W,H);
@@ -742,7 +818,7 @@ function drawTitlePanel(lines){
   g.font='bold 40px Arial';g.fillStyle='#8ef4ff';
   lines.forEach(function(l,i){g.fillText(l,W/2,268+i*58);});
   g.font='bold 30px Arial';g.fillStyle='#5d6f9e';
-  g.fillText('BUILD v1.1 · THUMBSTICK FLIES · TRIGGER FIRES · GRIP = POWER',W/2,H-42);
+  g.fillText('BUILD v1.2 · LEFT STICK FLIES · RIGHT TRIGGER FIRES',W/2,H-42);
   titlePanel.userData.tex.needsUpdate=true;
 }
 var SLOT_NAMES=['SPEED','MISSILE','DOUBLE','LASER','OPTION','SHIELD'];
@@ -963,7 +1039,7 @@ function activatePower(){
 }
 /* ============================== SPAWNING ============================== */
 function spawnDart(x,y,red,phase){
-  var d=take(darts);if(!d)return null;
+  x+=3.5;var d=take(darts);if(!d)return null;
   d.obj.position.set(x,y,0);d.baseY=y;d.t=phase||0;
   d.hp=1;d.vx=-(3.1+G.loop*.3);d.drop=!!red;d.shootT=rand(1.6,3.2);
   d.bodyMat.color.set(red?0xff5a1a:0xc81e3a);
@@ -971,28 +1047,28 @@ function spawnDart(x,y,red,phase){
   return d;
 }
 function spawnCarrier(x,y){
-  var c=take(carriers);if(!c)return;
+  x+=3.5;var c=take(carriers);if(!c)return;
   c.obj.position.set(x,y,0);c.baseY=y;c.t=rand(0,TAU);c.hp=3;c.vx=-1.7;c.drop=true;
 }
 function spawnTurret(x,top){
-  var t=take(turrets);if(!t)return;
+  x+=3.5;var t=take(turrets);if(!t)return;
   t.obj.position.set(x,top?4.55:-4.55,-.4);
   t.obj.rotation.z=top?Math.PI:0;
   t.hp=4;t.shootT=rand(1.2,2.2);t.top=top;
 }
 function spawnPod(x){
-  var p=take(pods);if(!p)return;
+  x+=3.5;var p=take(pods);if(!p)return;
   p.obj.position.set(x,-4.35,-.3);p.hp=5;p.shootT=rand(1.4,2.4);
 }
 function spawnCruiser(y){
   var c=take(cruisers);if(!c)return;
-  c.obj.position.set(14.5,y,-.6);c.baseY=y;c.t=0;c.hp=22+G.loop*6;c.shootT=1.6;c.drop=true;
+  c.obj.position.set(18,y,-.6);c.baseY=y;c.t=0;c.hp=22+G.loop*6;c.shootT=1.6;c.drop=true;
 }
 function spawnPillar(top){
   var p=take(pillars);if(!p)return;
   p.top=top;
   p.rock.visible=G.stage===1;p.girder.visible=G.stage===2;
-  p.obj.position.set(14,top?4.6:-4.6,-.8);
+  p.obj.position.set(17.5,top?4.6:-4.6,-.8);
   p.obj.rotation.z=top?Math.PI:0;
 }
 function spawnPattern(){
@@ -1027,7 +1103,7 @@ function spawnPattern(){
 }
 function spawnBoss(){
   G.bossSpawned=true;G.scrollTarget=1.1;
-  boss.visible=true;boss.position.set(17,0,-.5);
+  boss.visible=true;boss.position.set(20.5,0,-.5);
   bossState.active=true;bossState.entered=false;bossState.t=0;
   bossState.maxHp=bossState.hp=(G.stage===1?210:290)+G.loop*50;
   bossState.shootT=2.2;bossState.plateOpen=1;
@@ -1040,16 +1116,16 @@ function fireFrom(x,y){
   if(G.weapon==='laser'){
     var l=take(bullets);if(!l)return;
     l.obj.geometry=laserGeo;l.obj.material.color.set(0x57e6ff);
-    l.obj.position.set(x+1.7,y,0);l.vx=30;l.vy=0;l.pierce=true;l.laser=true;l.life=1.1;
+    l.obj.position.set(x+2.2,y,0);l.vx=30;l.vy=0;l.pierce=true;l.laser=true;l.life=1.1;
     SFX.laser();
   }else{
     var b=take(bullets);if(!b)return;
     b.obj.geometry=bulletGeo;b.obj.material.color.set(0xffe27a);
-    b.obj.position.set(x+1.25,y,0);b.vx=26;b.vy=0;b.pierce=false;b.laser=false;b.life=1.2;
+    b.obj.position.set(x+1.85,y,0);b.vx=26;b.vy=0;b.pierce=false;b.laser=false;b.life=1.2;
     if(G.weapon==='double'){
       var d=take(bullets);
       if(d){d.obj.geometry=bulletGeo;d.obj.material.color.set(0xffe27a);
-        d.obj.position.set(x+.7,y+.35,0);d.vx=19;d.vy=13;d.pierce=false;d.laser=false;d.life=1.2;}
+        d.obj.position.set(x+1.0,y+.35,0);d.vx=19;d.vy=13;d.pierce=false;d.laser=false;d.life=1.2;}
     }
     SFX.shoot();
   }
@@ -1128,7 +1204,7 @@ function updateScenery(dt){
   /* foreground: CLOSE and fast — the signature shot */
   fgPool.forEach(function(f){
     f.x-=s*2.35*dt;
-    if(f.x<-38){f.x=rand(34,42);f.top=Math.random()<.42;f.z=rand(9.2,12.2);placeFg(f,G.stage);}
+    if(f.x<-38){f.x=rand(34,42);f.top=Math.random()<.42;f.z=rand(14.7,17.7);placeFg(f,G.stage);}
     f.holder.position.x=f.x;
     if(f.girder.userData.beacon)
       f.girder.userData.beacon.material.opacity=(Math.sin(performance.now()*.006)>0)?.95:.15;
@@ -1137,7 +1213,7 @@ function updateScenery(dt){
   var dp=dustGeo.attributes.position.array;
   for(var i=0;i<240;i++){
     dp[i*3]-=(s*2.6+3)*dt;
-    if(dp[i*3]<-22){dp[i*3]=22;dp[i*3+1]=rand(-7,7);dp[i*3+2]=rand(5,13.5);}
+    if(dp[i*3]<-22){dp[i*3]=22;dp[i*3+1]=rand(-7,7);dp[i*3+2]=rand(10.5,19);}
   }
   dustGeo.attributes.position.needsUpdate=true;
   /* midground ridges */
@@ -1175,17 +1251,16 @@ function updateShip(dt){
   shipPos.y=clamp(shipPos.y+shipPos.vy*dt,-4.25,4.25);
   var bob=Math.sin(performance.now()*.004)*.05;
   ship.position.set(shipPos.x,shipPos.y+bob,0);
-  /* eased attitude: bank, pitch and wing tilt follow vertical movement,
-     then settle smoothly back to level when the stick centres */
+  /* eased attitude: the nose NEVER pitches forward/back — the fuselage
+     stays level and movement shows only as a gentle bank (roll) plus a
+     slight symmetric wing flex, settling back to level as the stick centres */
   var easeK=Math.min(1,dt*6.5), wingK=Math.min(1,dt*8.5);
-  shipAnim.bank+=(clamp(-ty*.55,-.65,.65)-shipAnim.bank)*easeK;
-  shipAnim.pitch+=(clamp(ty*.26,-.34,.34)-shipAnim.pitch)*easeK;
-  shipAnim.wing+=(clamp(ty*.62,-.72,.72)-shipAnim.wing)*wingK;
+  shipAnim.bank+=(clamp(-ty*.42,-.5,.5)-shipAnim.bank)*easeK;
+  shipAnim.wing+=(clamp(ty*.18,-.22,.22)-shipAnim.wing)*wingK;
   ship.rotation.x=shipAnim.bank;
-  ship.rotation.z=shipAnim.pitch;
+  ship.rotation.z=0;
   applyWingTilt();
-  ship.userData.engine.scale.setScalar(1.0+Math.sin(performance.now()*.03)*.18+
-    (input.fire?.35:0));
+  pulseEngines(1.0+Math.sin(performance.now()*.03)*.18+(input.fire?.4:0));
   if(G.invuln>0){G.invuln-=dt;ship.visible=(Math.floor(performance.now()/90)%2===0);}
   else ship.visible=true;
   shieldMesh.material.opacity=.22+Math.sin(performance.now()*.008)*.1;
@@ -1319,7 +1394,7 @@ function updateBoss(dt){
   if(!bossState.active)return;
   bossState.t+=dt;
   if(!bossState.entered){
-    boss.position.x-=2.4*dt;
+    boss.position.x-=3.0*dt;
     if(boss.position.x<=6.2){boss.position.x=6.2;bossState.entered=true;}
   }else{
     boss.position.y=Math.sin(bossState.t*.55)*1.7;
@@ -1511,22 +1586,28 @@ $('startBtn').addEventListener('click',function(){startGame();});
 /* ============================== INPUT: VR CONTROLLERS ============================== */
 var vrInput={active:false,prevPower:false,prevPause:false,prevTrigger:false};
 function pollVrInput(){
+  /* LEFT controller thumbstick = movement.
+     RIGHT controller trigger = shooting, grip / A = power, B/Y = pause. */
   vrInput.active=false;
+  input.x=0;input.y=0;
   var session=renderer.xr.getSession();
-  if(!session||!session.inputSources)return;
+  if(!session||!session.inputSources){input.fire=false;return;}
   var power=false,pause=false,trigger=false;
   for(var i=0;i<session.inputSources.length;i++){
     var src=session.inputSources[i],gp=src.gamepad;
     if(!gp)continue;
     vrInput.active=true;
-    var ax=gp.axes.length>2?gp.axes[2]:gp.axes[0];
-    var ay=gp.axes.length>3?gp.axes[3]:gp.axes[1];
-    if(Math.abs(ax)>.14||Math.abs(ay)>.14){input.x=ax;input.y=-ay;}
-    else if(!touchStick.active){input.x=0;input.y=0;}
     var b=gp.buttons;
-    if(b[0]&&b[0].pressed)trigger=true;          /* trigger = fire */
-    if((b[1]&&b[1].pressed)||(b[4]&&b[4].pressed))power=true;  /* grip / A / X */
-    if(b[5]&&b[5].pressed)pause=true;            /* B / Y */
+    if(src.handedness==='left'){
+      var ax=gp.axes.length>2?gp.axes[2]:gp.axes[0];
+      var ay=gp.axes.length>3?gp.axes[3]:gp.axes[1];
+      if(Math.abs(ax)>.14||Math.abs(ay)>.14){input.x=ax;input.y=-ay;}
+      if(b[5]&&b[5].pressed)pause=true;          /* Y */
+    }else if(src.handedness==='right'){
+      if(b[0]&&b[0].pressed)trigger=true;        /* trigger = fire */
+      if((b[1]&&b[1].pressed)||(b[4]&&b[4].pressed))power=true;  /* grip / A */
+      if(b[5]&&b[5].pressed)pause=true;          /* B */
+    }
   }
   input.fire=trigger;
   if(power&&!vrInput.prevPower)input.powerPressed=true;
@@ -1575,13 +1656,13 @@ $('vrBtn').addEventListener('click',function(){
   });
 });
 renderer.xr.addEventListener('sessionstart',function(){
-  rig.position.z=16;
+  rig.position.z=22;
   world.position.y=1.35;            /* action centred at seated eye level */
   hudPanel.visible=true;
   if(G.state==='title'||G.state==='gameover'){
     drawTitlePanel(G.state==='title'
       ?['Grab orange capsules, then cash in the meter:','SPEED · MISSILE · DOUBLE · LASER · OPTION · SHIELD',
-        'PULL TRIGGER TO START']
+        'LEFT STICK FLIES · RIGHT TRIGGER FIRES','PULL RIGHT TRIGGER TO START']
       :['GAME OVER','SCORE '+pad(G.score),'PULL TRIGGER TO PLAY AGAIN']);
     titlePanel.visible=true;
   }
@@ -1643,11 +1724,11 @@ function frame(now){
       shipPos.x=-5.5+Math.sin(now*.0004)*1.2;
       shipPos.y=Math.sin(now*.0009)*1.5;
       ship.position.set(shipPos.x,shipPos.y,0);
-      ship.rotation.x=Math.cos(now*.0009)*.35;
-      ship.rotation.z=Math.cos(now*.0009)*.16;
-      shipAnim.wing=Math.cos(now*.0009)*.5;
+      ship.rotation.x=Math.cos(now*.0009)*.3;
+      ship.rotation.z=0;   /* nose stays level, even on the title screen */
+      shipAnim.wing=Math.cos(now*.0009)*.16;
       applyWingTilt();
-      ship.userData.engine.scale.setScalar(1.05+Math.sin(now*.03)*.18);
+      pulseEngines(1.05+Math.sin(now*.03)*.18);
       if(Math.random()<dt*1.4)spawnDart(13,rand(-3,3),Math.random()<.25,rand(0,TAU));
       updateEnemies(dt);
       darts.forEach(function(d){if(d.active&&d.obj.position.x<shipPos.x+2)release(d);});
