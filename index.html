@@ -8,7 +8,7 @@
 <title>Quest Viper</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;overflow:hidden;background:#070313;color:#fff;
+  html,body{margin:0;height:100%;overflow:hidden;background:#000000;color:#fff;
     font-family:"Arial Black",Arial,Helvetica,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
   #game{position:fixed;inset:0}
   canvas{display:block}
@@ -125,7 +125,7 @@
     <button id="vrBtn" type="button">ENTER VR</button>
   </div>
   <div id="vrErr"></div>
-  <div id="ver">BUILD v1.4 · 16 DEC 2026 · 72Hz</div>
+  <div id="ver">BUILD v1.5 · 16 DEC 2026 · 72Hz</div>
 </div></div>
 <div id="err"></div>
 
@@ -152,12 +152,32 @@ try{renderer.xr.setReferenceSpaceType('local-floor');}catch(e){}
 $('game').appendChild(renderer.domElement);
 
 var scene=new THREE.Scene();
-scene.fog=new THREE.FogExp2(0x35124a,0.0019); /* distance haze; black side-fog hides the edges */
+scene.background=new THREE.Color(0x000000); /* outside the window: pure black, every direction */
+scene.fog=new THREE.FogExp2(0x35124a,0.0019); /* distance haze; black edge-fog hides the edges */
 var camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.1,1100);
 camera.position.set(0,1.45,0);
-var BF={uFogStart:{value:.50},uFogEnd:{value:.80},uCamZ:{value:22}}; /* black side-fog */
+var BF={uFogStart:{value:.64},uFogEnd:{value:.96},uFogStartY:{value:.46},
+  uFogEndY:{value:.78},uCamZ:{value:22},uCenterY:{value:0}}; /* black edge-fog, all four sides */
 var rig=new THREE.Group(); rig.position.set(0,0,22); /* play plane well back: ship small against huge scenery */ rig.add(camera); scene.add(rig);
 var world=new THREE.Group(); scene.add(world);   /* everything in the diorama */
+renderer.setClearColor(0x000000,1);
+/* HEAD-LOCKED BLACK SURROUND: a feathered proscenium mask riding with the
+   headset, framing the gameplay window. Inside the rounded aperture the
+   game is untouched (ship, playfield and the item bar all sit well within
+   it); outside it the view feathers to pure black, so turning or tilting
+   the head can never reveal a geometry edge, sky seam or unfinished
+   scenery — the world-space black fog below does the same for the window
+   itself, and behind the player there is only the black clear colour. */
+var headMask=new THREE.Mesh(new THREE.PlaneGeometry(4.6,3.8),
+  new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
+    vertexShader:'varying vec2 vP;void main(){vP=position.xy;'+
+      'gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+    fragmentShader:'varying vec2 vP;void main(){'+
+      'vec2 q=abs(vP)-vec2(0.68,0.50);'+
+      'float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-0.30;'+
+      'gl_FragColor=vec4(0.0,0.0,0.0,smoothstep(0.0,0.24,d));}'}));
+headMask.position.z=-1;headMask.renderOrder=999;headMask.frustumCulled=false;
+camera.add(headMask);
 
 scene.add(new THREE.HemisphereLight(0xbfd4ff,0x3a1408,1.05));
 var sun=new THREE.DirectionalLight(0xffe0b3,2.0); sun.position.set(-14,20,18); scene.add(sun);
@@ -338,20 +358,26 @@ function texClone(t,rx,ry){
 }
 
 /* ============================== MATERIALS ============================== */
-/* BLACK FOG walls left and right of the gameplay: every material fades
-   to pure black by world-space angle from the viewer (ratio of x to
-   depth), so enemies and scenery emerge from black on the right and
-   disappear into black on the left — no spawn or clip edge is ever
-   visible, whichever way the head turns. Ratio 0.50 starts the fade
-   (x=11 on the play plane), 0.80 is fully black (x=17.6). */
+/* BLACK FOG on all four sides of the gameplay window: every material
+   fades to pure black by world-space angle from the viewer (ratio of
+   offset to depth, horizontally and vertically), so enemies and scenery
+   emerge from black and disappear into black — no spawn, clip or
+   ceiling/ground edge is ever visible, whichever way the head turns.
+   Horizontal ratio 0.64 starts the fade (x=14.1 on the play plane,
+   pushed further back than v1.4's x=11), 0.96 is fully black (x=21.1);
+   vertical 0.46 starts (y=±10.1), 0.78 is fully black (y=±17.2). */
 function blackFog(material,opts){
   opts=opts||{};
   material.onBeforeCompile=function(sh){
     sh.uniforms.uFogStart=BF.uFogStart;
     sh.uniforms.uFogEnd=BF.uFogEnd;
+    sh.uniforms.uFogStartY=BF.uFogStartY;
+    sh.uniforms.uFogEndY=BF.uFogEndY;
     sh.uniforms.uCamZ=BF.uCamZ;
+    sh.uniforms.uCenterY=BF.uCenterY;
     if(opts.uniforms)for(var k in opts.uniforms)sh.uniforms[k]=opts.uniforms[k];
-    sh.vertexShader='varying float vBlackRatio;\nuniform float uCamZ;\n'+
+    sh.vertexShader='varying vec2 vBlackRatio;\nuniform float uCamZ;\n'+
+      'uniform float uCenterY;\n'+
       (opts.vertexHead||'')+sh.vertexShader;
     if(opts.beginNormal)sh.vertexShader=sh.vertexShader.replace(
       '#include <beginnormal_vertex>','#include <beginnormal_vertex>\n'+opts.beginNormal);
@@ -362,13 +388,16 @@ function blackFog(material,opts){
         'vec4 bfLocal=vec4(transformed,1.0);\n'+
         '#ifdef USE_INSTANCING\n bfLocal=instanceMatrix*bfLocal;\n#endif\n'+
         'vec4 bfWorld=modelMatrix*bfLocal;\n'+
-        'vBlackRatio=bfWorld.x/max(4.0,uCamZ-bfWorld.z);\n')
+        'vBlackRatio=vec2(bfWorld.x,bfWorld.y-uCenterY)/'+
+        'max(4.0,uCamZ-bfWorld.z);\n')
       .replace('gl_Position = projectionMatrix * mvPosition;',
         'gl_Position = projectionMatrix * mvPosition;\n'+
         'vec4 bfWorld=modelMatrix*vec4(0.0,0.0,0.0,1.0);\n'+
-        'vBlackRatio=bfWorld.x/max(4.0,uCamZ-bfWorld.z);\n');
-    sh.fragmentShader='varying float vBlackRatio;\nuniform float uFogStart;\n'+
-      'uniform float uFogEnd;\n'+(opts.fragmentHead||'')+sh.fragmentShader;
+        'vBlackRatio=vec2(bfWorld.x,bfWorld.y-uCenterY)/'+
+        'max(4.0,uCamZ-bfWorld.z);\n');
+    sh.fragmentShader='varying vec2 vBlackRatio;\nuniform float uFogStart;\n'+
+      'uniform float uFogEnd;\nuniform float uFogStartY;\n'+
+      'uniform float uFogEndY;\n'+(opts.fragmentHead||'')+sh.fragmentShader;
     sh.fragmentShader=sh.fragmentShader.replace('#include <fog_fragment>',
       '#ifdef USE_FOG\n'+
       ' #ifdef FOG_EXP2\n'+
@@ -378,8 +407,9 @@ function blackFog(material,opts){
       ' #endif\n'+
       ' gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,fogFactor);\n'+
       '#endif\n'+(opts.fragmentExtra||'')+
-      'gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0),'+
-      'smoothstep(uFogStart,uFogEnd,abs(vBlackRatio)));\n');
+      'gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(0.0),max('+
+      'smoothstep(uFogStart,uFogEnd,abs(vBlackRatio.x)),'+
+      'smoothstep(uFogStartY,uFogEndY,abs(vBlackRatio.y))));\n');
   };
   material.customProgramCacheKey=function(){return 'blackfog'+(opts.key||'');};
   return material;
@@ -418,10 +448,10 @@ function glowSprite(color,scale,opacity){
    foreground z=+15..18 whips past CLOSE to the face · one continuous
    ceiling + ground z=+18.5..-300 · mountain ranges, volcano, planet
    and sky in the band between them — enormous and slow behind it. */
-var sky1=mesh(new THREE.PlaneGeometry(1500,700),
+var sky1=mesh(new THREE.PlaneGeometry(1600,920) /* edges terminate inside the black */,
   blackFog(new THREE.MeshBasicMaterial({map:skyTex('#1c0b4e','#55207a','#a83a12',
     'rgba(255,90,160,.34)','rgba(90,220,255,.26)'),fog:false})),0,60,-400);
-var sky2=mesh(new THREE.PlaneGeometry(1500,700),
+var sky2=mesh(new THREE.PlaneGeometry(1600,920) /* edges terminate inside the black */,
   blackFog(new THREE.MeshBasicMaterial({map:skyTex('#02030f','#0a1440','#123a6e',
     'rgba(70,120,255,.32)','rgba(160,80,255,.26)'),fog:false})),0,60,-400);
 world.add(sky1,sky2);
@@ -436,8 +466,8 @@ function makePoints(n,size,color,spread,yLo,yHi,zLo,zHi){
     transparent:true,opacity:.9,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true,fog:false})));
   p.userData.spread=spread;return p;
 }
-var stars=makePoints(560,3.4,0xcfe6ff,300,-30,120,-310,-110); world.add(stars);
-var embers=makePoints(260,1.15,0xffa03c,170,-12,45,-160,-35); world.add(embers);
+var stars=makePoints(560,3.4,0xcfe6ff,390,-30,120,-310,-110); world.add(stars);
+var embers=makePoints(260,1.15,0xffa03c,215,-12,45,-160,-35); world.add(embers);
 
 /* --- STAGE 1 background: giant planet, mega-volcano, mountain ranges --- */
 var bg1=new THREE.Group(); world.add(bg1);
@@ -1300,7 +1330,7 @@ function drawTitlePanel(lines){
   g.font='bold 40px Arial';g.fillStyle='#8ef4ff';
   lines.forEach(function(l,i){g.fillText(l,W/2,268+i*58);});
   g.font='bold 30px Arial';g.fillStyle='#5d6f9e';
-  g.fillText('BUILD v1.4 · LEFT STICK FLIES · RIGHT TRIGGER FIRES',W/2,H-42);
+  g.fillText('BUILD v1.5 · LEFT STICK FLIES · RIGHT TRIGGER FIRES',W/2,H-42);
   titlePanel.userData.tex.needsUpdate=true;
 }
 var SLOT_NAMES=['SPEED','MISSILE','DOUBLE','LASER','OPTION','SHIELD'];
@@ -1467,7 +1497,7 @@ function applyStage(stage){
   stars.visible=stage===2; embers.visible=stage===1;
   scene.fog.color.set(stage===1?0x35124a:0x0a1230);
   scene.fog.density=stage===1?0.0019:0.0017; /* light: planet detail reads through it */
-  renderer.setClearColor(stage===1?0x14072e:0x02030f);
+  renderer.setClearColor(0x000000,1); /* pure black outside the window, both stages */
   fgPool.forEach(function(f,i){f.x=-36+i*4.8+rand(-1,1);placeFg(f,stage);});
   refreshHud();
 }
@@ -1541,7 +1571,7 @@ function activatePower(){
 }
 /* ============================== SPAWNING ============================== */
 function spawnDart(x,y,red,phase){
-  x+=3.5;var d=take(darts);if(!d)return null;
+  x+=8.5; /* spawn inside the black, emerge through the fade */var d=take(darts);if(!d)return null;
   d.obj.position.set(x,y,0);d.baseY=y;d.t=phase||0;
   d.hp=1;d.vx=-(3.1+G.loop*.3);d.drop=!!red;d.shootT=rand(1.6,3.2);
   d.bodyMat.color.set(red?0xff5a1a:0xc81e3a);
@@ -1549,29 +1579,29 @@ function spawnDart(x,y,red,phase){
   return d;
 }
 function spawnCarrier(x,y){
-  x+=3.5;var c=take(carriers);if(!c)return;
-  c.obj.position.set(x,y,0);c.baseY=y;c.t=rand(0,TAU);c.hp=3;c.vx=-1.7;c.drop=true;
+  x+=8.5; /* spawn inside the black, emerge through the fade */var c=take(carriers);if(!c)return;
+  c.obj.position.set(x,y,0);c.baseY=y;c.t=rand(0,TAU);c.hp=3;c.vx=-2.2;c.drop=true;
 }
 function spawnTurret(x,top){
-  x+=3.5;var t=take(turrets);if(!t)return;
+  x+=8.5; /* spawn inside the black, emerge through the fade */var t=take(turrets);if(!t)return;
   t.obj.position.set(x,top?4.55:-4.55,-.4);
   t.obj.rotation.z=top?Math.PI:0;
   t.hp=4;t.shootT=rand(1.2,2.2);t.top=top;
 }
 function spawnPod(x){
-  x+=3.5;var p=take(pods);if(!p)return;
+  x+=8.5; /* spawn inside the black, emerge through the fade */var p=take(pods);if(!p)return;
   p.obj.position.set(x,-4.35,-.3);p.hp=5;p.shootT=rand(1.4,2.4);
 }
 function spawnCruiser(y){
   var c=take(cruisers);if(!c)return;
-  c.obj.position.set(18,y,-.6);c.baseY=y;c.t=0;c.hp=22+G.loop*6;c.shootT=1.6;c.drop=true;
+  c.obj.position.set(23,y,-.6);c.baseY=y;c.t=0;c.hp=22+G.loop*6;c.shootT=1.6;c.drop=true;
 }
 function spawnPillar(top){
   var p=take(pillars);if(!p)return;
   p.top=top;
   p.rock.visible=p.rock2.visible=G.stage===1;
   p.girder.visible=p.stripe.visible=G.stage===2;
-  p.obj.position.set(17.5,top?4.6:-4.6,-.8);
+  p.obj.position.set(22.5,top?4.6:-4.6,-.8);
   p.obj.rotation.z=top?Math.PI:0;
 }
 function spawnPattern(){
@@ -1606,7 +1636,7 @@ function spawnPattern(){
 }
 function spawnBoss(){
   G.bossSpawned=true;G.scrollTarget=1.1;
-  boss.visible=true;boss.position.set(20.5,0,-.5);
+  boss.visible=true;boss.position.set(24.5,0,-.5);
   bossState.active=true;bossState.entered=false;bossState.t=0;
   bossState.maxHp=bossState.hp=(G.stage===1?210:290)+G.loop*50;
   bossState.shootT=2.2;bossState.plateOpen=1;
@@ -1798,7 +1828,7 @@ function updateProjectiles(dt){
   bullets.forEach(function(b){
     if(!b.active)return;
     b.life-=dt;b.obj.position.x+=b.vx*dt;b.obj.position.y+=b.vy*dt;
-    if(b.life<=0||b.obj.position.x>18.5||b.obj.position.y>7)release(b);
+    if(b.life<=0||b.obj.position.x>23||b.obj.position.y>9.5)release(b);
   });
   missiles.forEach(function(m){
     if(!m.active)return;
@@ -1808,13 +1838,13 @@ function updateProjectiles(dt){
     if(m.obj.position.y<-4.35){m.obj.position.y=-4.35;m.vy=0;} /* skim the ground */
     m.obj.rotation.z=Math.atan2(m.vy,m.vx);
     if(Math.random()<.7)burst(m.obj.position.x-.3,m.obj.position.y,0,0xffa03c,1,1.2,.35);
-    if(m.life<=0||m.obj.position.x>18.5){explode(m.obj.position.x,m.obj.position.y,false);release(m);}
+    if(m.life<=0||m.obj.position.x>23){explode(m.obj.position.x,m.obj.position.y,false);release(m);}
   });
   eBullets.forEach(function(b){
     if(!b.active)return;
     b.life-=dt;b.obj.position.x+=b.vx*dt;b.obj.position.y+=b.vy*dt;
     var p=b.obj.position;
-    if(b.life<=0||p.x<-18||p.x>18.5||Math.abs(p.y)>8)release(b);
+    if(b.life<=0||p.x<-23||p.x>23||Math.abs(p.y)>10)release(b);
   });
   capsules.forEach(function(c){
     if(!c.active)return;
@@ -1822,7 +1852,7 @@ function updateProjectiles(dt){
     c.obj.position.x-=G.scroll*.72*dt;
     c.obj.position.y+=Math.sin(c.t)*1.1*dt;
     c.ring.rotation.x+=dt*2.6;c.ring.rotation.y+=dt*1.8;
-    if(c.obj.position.x<-17)release(c);
+    if(c.obj.position.x<-23)release(c);
   });
 }
 function updateEnemies(dt){
@@ -1838,14 +1868,14 @@ function updateEnemies(dt){
       d.shootT=rand(2.4,3.6)/diff;
       if(Math.random()<.55)enemyShoot(d.obj.position.x,d.obj.position.y,5.2*diff,1);
     }
-    if(d.obj.position.x<-18)release(d);
+    if(d.obj.position.x<-23)release(d);
   });
   carriers.forEach(function(c){
     if(!c.active)return;
     c.t+=dt*2;c.obj.position.x+=c.vx*dt;
     c.obj.position.y=c.baseY+Math.sin(c.t)*.55;
     c.ring.rotation.x+=dt*2;c.ring.rotation.y+=dt*1.4;
-    if(c.obj.position.x<-18)release(c);
+    if(c.obj.position.x<-23)release(c);
   });
   turrets.forEach(function(t){
     if(!t.active)return;
@@ -1858,7 +1888,7 @@ function updateEnemies(dt){
       t.shootT=rand(1.7,2.5)/diff;
       enemyShoot(t.obj.position.x,t.obj.position.y+(t.top?-.4:.4),5.6*diff,1);
     }
-    if(t.obj.position.x<-18)release(t);
+    if(t.obj.position.x<-23)release(t);
   });
   pods.forEach(function(p){
     if(!p.active)return;
@@ -1868,7 +1898,7 @@ function updateEnemies(dt){
       p.shootT=rand(2.0,2.9)/diff;
       enemyShoot(p.obj.position.x,p.obj.position.y+.6,5.0*diff,3);
     }
-    if(p.obj.position.x<-18)release(p);
+    if(p.obj.position.x<-23)release(p);
   });
   cruisers.forEach(function(c){
     if(!c.active)return;
@@ -1877,16 +1907,16 @@ function updateEnemies(dt){
     else c.obj.position.x-=G.scroll*.32*dt;
     c.obj.position.y=c.baseY+Math.sin(c.t*.9)*.7;
     c.shootT-=dt;
-    if(c.shootT<=0){
+    if(c.shootT<=0&&c.obj.position.x<14.5){
       c.shootT=1.9/diff;
       enemyShoot(c.obj.position.x-1.8,c.obj.position.y-.4,5.4*diff,3);
     }
-    if(c.obj.position.x<-18.5)release(c);
+    if(c.obj.position.x<-24)release(c);
   });
   pillars.forEach(function(p){
     if(!p.active)return;
     p.obj.position.x-=G.scroll*dt;
-    if(p.obj.position.x<-18)release(p);
+    if(p.obj.position.x<-23)release(p);
   });
   /* hit flash decay */
   allEnemies.forEach(function(pool){pool.forEach(function(e){
@@ -2160,7 +2190,7 @@ $('vrBtn').addEventListener('click',function(){
   });
 });
 renderer.xr.addEventListener('sessionstart',function(){
-  rig.position.z=22;BF.uCamZ.value=22;
+  rig.position.z=22;BF.uCamZ.value=22;BF.uCenterY.value=1.35;
   world.position.y=1.35;            /* action centred at seated eye level */
   hudPanel.visible=true;
   if(G.state==='title'||G.state==='gameover'){
@@ -2173,7 +2203,8 @@ renderer.xr.addEventListener('sessionstart',function(){
   refreshHud();
 });
 renderer.xr.addEventListener('sessionend',function(){
-  world.position.y=0;world.position.x=0;hudPanel.visible=false;titlePanel.visible=false;
+  world.position.y=0;world.position.x=0;BF.uCenterY.value=0;
+  hudPanel.visible=false;titlePanel.visible=false;
   vrInput.active=false;input.fire=false;input.x=0;input.y=0;
   camera.position.set(0,1.45,0);camera.rotation.set(0,0,0);
   fitCamera();refreshHud();
