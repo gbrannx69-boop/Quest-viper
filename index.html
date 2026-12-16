@@ -154,7 +154,7 @@
     </div>
   </div>
   <div id="vrErr"></div>
-  <div id="ver">BUILD v1.6 · 16 DEC 2026 · 72Hz</div>
+  <div id="ver">BUILD v1.7 · 16 DEC 2026 · 72Hz</div>
 </div></div>
 <div id="err"></div>
 
@@ -187,8 +187,8 @@ scene.fog=new THREE.FogExp2(0x35124a,0.0019); /* distance haze; black edge-fog h
    depth buffer at mountain distance and made overlapping slopes flicker */
 var camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.5,800);
 camera.position.set(0,1.45,0);
-var BF={uFogStart:{value:.64},uFogEnd:{value:.96},uFogStartY:{value:.46},
-  uFogEndY:{value:.78},uCamZ:{value:22},uCenterY:{value:0}}; /* black edge-fog, all four sides */
+var BF={uFogStart:{value:.768},uFogEnd:{value:1.152},uFogStartY:{value:.552},
+  uFogEndY:{value:.936},uCamZ:{value:22},uCenterY:{value:0}}; /* black edge-fog, all four sides */
 var rig=new THREE.Group(); rig.position.set(0,0,22); /* play plane well back: ship small against huge scenery */ rig.add(camera); scene.add(rig);
 var world=new THREE.Group(); scene.add(world);   /* everything in the diorama */
 renderer.setClearColor(0x000000,1);
@@ -204,9 +204,9 @@ var headMask=new THREE.Mesh(new THREE.PlaneGeometry(4.6,3.8),
     vertexShader:'varying vec2 vP;void main(){vP=position.xy;'+
       'gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
     fragmentShader:'varying vec2 vP;void main(){'+
-      'vec2 q=abs(vP)-vec2(0.68,0.50);'+
+      'vec2 q=abs(vP)-vec2(0.876,0.66);'+
       'float d=length(max(q,0.0))+min(max(q.x,q.y),0.0)-0.30;'+
-      'gl_FragColor=vec4(0.0,0.0,0.0,smoothstep(0.0,0.24,d));}'}));
+      'gl_FragColor=vec4(0.0,0.0,0.0,smoothstep(0.0,0.29,d));}'}));
 headMask.position.z=-1;headMask.renderOrder=999;headMask.frustumCulled=false;
 camera.add(headMask);
 
@@ -217,8 +217,8 @@ var rim=new THREE.DirectionalLight(0x6fd8ff,0.8); rim.position.set(18,-6,-10); s
 function fitCamera(){
   var a=innerWidth/innerHeight;
   camera.aspect=a;
-  /* keep the ~19-unit-wide playfield in frame on portrait phones */
-  var dist=clamp(10.5/(Math.tan(29*Math.PI/180)*a),22,34);
+  /* keep the ~23-unit-wide playfield in frame on portrait phones */
+  var dist=clamp(12.6/(Math.tan(29*Math.PI/180)*a),22,40.8);
   if(!renderer.xr.isPresenting) rig.position.z=dist;
   BF.uCamZ.value=rig.position.z;
   camera.updateProjectionMatrix();
@@ -420,9 +420,11 @@ function texClone(t,rx,ry){
    offset to depth, horizontally and vertically), so enemies and scenery
    emerge from black and disappear into black — no spawn, clip or
    ceiling/ground edge is ever visible, whichever way the head turns.
-   Horizontal ratio 0.64 starts the fade (x=14.1 on the play plane,
-   pushed further back than v1.4's x=11), 0.96 is fully black (x=21.1);
-   vertical 0.46 starts (y=±10.1), 0.78 is fully black (y=±17.2). */
+   Play area +20% in v1.7: every ratio scaled x1.2, so the visible
+   window is a fifth wider and taller. Horizontal ratio 0.768 starts
+   the fade (x=16.9 on the play plane), 1.152 is fully black (x=25.3);
+   vertical 0.552 starts (y=±12.1), 0.936 is fully black (y=±20.6).
+   Spawns and despawns were pushed out past the new black line. */
 function blackFog(material,opts){
   opts=opts||{};
   material.onBeforeCompile=function(sh){
@@ -603,10 +605,11 @@ function sstep(a,b,x){var t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);}
 /* profile + relief amplitude — mirrored exactly in the GLSL below */
 function surfBaseJS(z,sign){
   var d=Math.max(-z,0),f=Math.max(z,0);
-  if(sign>0)return -5.15-3.35*sstep(0,18.5,f)-1.55*sstep(4,20,d)
-    -4.65*sstep(20,48,d)-13*sstep(48,100,d)-24*sstep(100,185,d)-40*sstep(185,300,d);
-  return 5.55+4.55*sstep(0,18.5,f)+1.9*sstep(4,20,d)
-    +5.4*sstep(20,48,d)+15*sstep(48,100,d)+27*sstep(100,185,d)+42*sstep(185,300,d);
+  /* v1.7: profile x1.2 so ceiling/ground clear the taller play area */
+  if(sign>0)return -6.18-4.02*sstep(0,18.5,f)-1.86*sstep(4,20,d)
+    -5.58*sstep(20,48,d)-15.6*sstep(48,100,d)-28.8*sstep(100,185,d)-48*sstep(185,300,d);
+  return 6.66+5.46*sstep(0,18.5,f)+2.28*sstep(4,20,d)
+    +6.48*sstep(20,48,d)+18*sstep(48,100,d)+32.4*sstep(100,185,d)+50.4*sstep(185,300,d);
 }
 function surfAmpJS(z){
   var d=Math.max(-z,0),f=Math.max(z,0);
@@ -696,12 +699,12 @@ var SURF_VERTEX_HEAD=
   'uniform float uSign;\nvarying float vSurfZ;\nfloat gSurfY;\n'+
   'float surfBase(float z){\n'+
   ' float d=max(-z,0.0);float f=max(z,0.0);\n'+
-  ' float g=-5.15-3.35*smoothstep(0.0,18.5,f)-1.55*smoothstep(4.0,20.0,d)'+
-  '-4.65*smoothstep(20.0,48.0,d)-13.0*smoothstep(48.0,100.0,d)'+
-  '-24.0*smoothstep(100.0,185.0,d)-40.0*smoothstep(185.0,300.0,d);\n'+
-  ' float c=5.55+4.55*smoothstep(0.0,18.5,f)+1.9*smoothstep(4.0,20.0,d)'+
-  '+5.4*smoothstep(20.0,48.0,d)+15.0*smoothstep(48.0,100.0,d)'+
-  '+27.0*smoothstep(100.0,185.0,d)+42.0*smoothstep(185.0,300.0,d);\n'+
+  ' float g=-6.18-4.02*smoothstep(0.0,18.5,f)-1.86*smoothstep(4.0,20.0,d)'+
+  '-5.58*smoothstep(20.0,48.0,d)-15.6*smoothstep(48.0,100.0,d)'+
+  '-28.8*smoothstep(100.0,185.0,d)-48.0*smoothstep(185.0,300.0,d);\n'+
+  ' float c=6.66+5.46*smoothstep(0.0,18.5,f)+2.28*smoothstep(4.0,20.0,d)'+
+  '+6.48*smoothstep(20.0,48.0,d)+18.0*smoothstep(48.0,100.0,d)'+
+  '+32.4*smoothstep(100.0,185.0,d)+50.4*smoothstep(185.0,300.0,d);\n'+
   ' return uSign>0.0?g:c;\n}\n'+
   'float surfAmp(float z){\n'+
   ' float d=max(-z,0.0);float f=max(z,0.0);\n'+
@@ -886,12 +889,12 @@ function glowRibbon(color,opacity,y){
     0,y,-6);
   m.rotation.x=-Math.PI/2;world.add(m);return m;
 }
-var lavaStrip=glowRibbon(0xff6a00,.5,-5.0);
-var deckLights=glowRibbon(0x57e6ff,.42,-5.0);
-var ceilLava=glowRibbon(0xff6a00,.34,5.35);
-var ceilDeck=glowRibbon(0x57e6ff,.3,5.35);
-var mistStrip=glowRibbon(0x2effc8,.34,-5.0);
-var ceilMist=glowRibbon(0xa8ff5e,.26,5.35);
+var lavaStrip=glowRibbon(0xff6a00,.5,-6.0);
+var deckLights=glowRibbon(0x57e6ff,.42,-6.0);
+var ceilLava=glowRibbon(0xff6a00,.34,6.42);
+var ceilDeck=glowRibbon(0x57e6ff,.3,6.42);
+var mistStrip=glowRibbon(0x2effc8,.34,-6.0);
+var ceilMist=glowRibbon(0xa8ff5e,.26,6.42);
 
 /* --- STAGE 3 background: colossal fortress + ring station + planet below --- */
 var bg2=new THREE.Group(); world.add(bg2);
@@ -1033,43 +1036,36 @@ function makeFgGirder(){
   return g;
 }
 function makeFgJungle(){
+  /* v1.7: foreground greenery removed — no trunks, canopy blobs or
+     mushroom caps raking past the face. Only a few sparse, thin
+     hanging vines with tiny leaves and glow pods, so you can always
+     see through and past them to the action. */
   var g=new THREE.Group();
-  var kind=Math.floor(rand(0,3));
-  if(kind===0){ /* giant tree trunk raking past, canopy overhead */
-    var trunk=mesh(new THREE.CylinderGeometry(.8,1.35,10,16),
-      mat(0x2a4a34,1,0,0,0,jungleTex)); g.add(trunk);
-    for(var b=0;b<3;b++){
-      var can=mesh(new THREE.SphereGeometry(rand(1.25,1.85),24,17),
-        canopyMats[b%3],rand(-1.1,1.1),4.95+rand(-.3,.6),rand(-.6,.6));
-      can.scale.y=.6;g.add(can);
+  var strands=3+Math.floor(rand(0,2));        /* 3-4 strands, lots of air between */
+  for(var v=0;v<strands;v++){
+    var vx=(v-(strands-1)/2)*rand(1.15,1.5)+rand(-.25,.25);
+    var vlen=rand(4.2,7.2), topY=rand(3.4,4.4); /* uneven tips, local +y end */
+    var vine=mesh(new THREE.CylinderGeometry(.045,.028,vlen,7),
+      canopyMats[v%3],vx,topY-vlen/2,rand(-.5,.5));
+    vine.rotation.z=rand(-.07,.07); g.add(vine);
+    /* a thinner companion strand curling alongside */
+    var clen=vlen*rand(.55,.8);
+    var curl=mesh(new THREE.CylinderGeometry(.026,.016,clen,6),
+      canopyMats[(v+1)%3],vx+rand(.14,.3),topY-clen/2,rand(-.4,.4));
+    curl.rotation.z=rand(-.16,.16); g.add(curl);
+    /* two or three tiny leaves along the strand — never a canopy */
+    var leaves=2+Math.floor(rand(0,2));
+    for(var lf=0;lf<leaves;lf++){
+      var leaf=mesh(new THREE.SphereGeometry(rand(.15,.26),14,10),
+        canopyMats[(v+lf)%3],vx+rand(-.22,.22),
+        topY-vlen*(.25+.65*lf/Math.max(1,leaves-1)),rand(-.3,.3));
+      leaf.scale.y=.5; leaf.rotation.z=rand(-.7,.7); g.add(leaf);
     }
-    var vine=mesh(new THREE.CylinderGeometry(.06,.04,4.6,7),canopyMats[1],1.5,1.8,.5);
-    g.add(vine);
-    var pod=mesh(new THREE.SphereGeometry(.3,16,12),M.lavaHot,1.5,-.6,.5);
-    pod.scale.y=1.5;g.add(pod);
-  }else if(kind===1){ /* hanging vine curtain with glow pods */
-    for(var v=0;v<4;v++){
-      var vx=(v-1.5)*1.05,vlen=rand(5.5,8.5);
-      var vv=mesh(new THREE.CylinderGeometry(.07,.045,vlen,7),
-        canopyMats[v%3],vx,4.5-vlen/2,rand(-.5,.5));
-      vv.rotation.z=rand(-.08,.08);g.add(vv);
-      var leaf=mesh(new THREE.SphereGeometry(rand(.7,1.1),18,13),
-        canopyMats[(v+1)%3],vx,4.5,0);
-      leaf.scale.y=.55;g.add(leaf);
-      if(v%2===0){var gp=mesh(new THREE.SphereGeometry(.26,16,12),
-        mat(0xa8ff5e,.4,0,0x5eaa1a,1.6),vx,4.5-vlen,0);
-        gp.scale.y=1.5;g.add(gp);}
+    if(v%2===0){ /* small glowing pod at the tip */
+      var pod=mesh(new THREE.SphereGeometry(.15,14,10),
+        mat(0xa8ff5e,.4,0,0x5eaa1a,1.6),vx,topY-.3,0);
+      pod.scale.y=1.5; g.add(pod);
     }
-  }else{ /* giant alien flower / mushroom cluster */
-    var stem=mesh(new THREE.CylinderGeometry(.34,.7,7.5,14),
-      mat(0x38604a,1,0,0,0,jungleTex)); g.add(stem);
-    var cap=mesh(new THREE.SphereGeometry(1.65,28,16,0,TAU,0,Math.PI/2),
-      mat(0xc84ad8,.5,.1,0x7d1a99,1.0),0,4.35,0);
-    cap.scale.y=.6;g.add(cap);
-    var glow=glowSprite(0xff5ad2,4.6,.45);glow.position.set(0,4.5,.8);g.add(glow);
-    var side=mesh(new THREE.SphereGeometry(1.2,22,13,0,TAU,0,Math.PI/2),
-      mat(0x14c8a8,.5,.1,0x0a7d66,1.1),1.6,1.8,.4);
-    side.scale.y=.6;g.add(side);
   }
   return g;
 }
@@ -1081,9 +1077,12 @@ for(var fgi=0;fgi<16;fgi++){
 }
 function placeFg(f,stage){
   f.rock.visible=(stage===1); f.jungle.visible=(stage===2); f.girder.visible=(stage===3);
-  var s=rand(1.15,1.7);
+  var jungle=(stage===2);
+  var s=jungle?rand(.95,1.35):rand(1.15,1.7);   /* vines stay slight */
   f.holder.scale.set(s,s,s);
-  f.holder.position.set(f.x, f.top? rand(7.8,9.4) : rand(-9.2,-7.6), f.z);
+  f.holder.position.set(f.x,
+    f.top? (jungle?rand(8.6,9.8):rand(9.4,11.3))
+         : (jungle?rand(-9.6,-8.4):rand(-11.0,-9.1)), f.z);
   f.holder.rotation.z=f.top?Math.PI:0;   /* hang from the top / rise from below */
   f.holder.rotation.y=rand(0,TAU);
 }
@@ -1092,7 +1091,7 @@ function placeFg(f,stage){
 var DUST_N=48;
 var dustGeo=new THREE.BufferGeometry();
 var dustPos=new Float32Array(DUST_N*3);
-for(var di=0;di<DUST_N;di++){dustPos[di*3]=rand(-14,14);dustPos[di*3+1]=rand(-7,7);dustPos[di*3+2]=rand(10.5,19);}
+for(var di=0;di<DUST_N;di++){dustPos[di*3]=rand(-16.8,16.8);dustPos[di*3+1]=rand(-8.4,8.4);dustPos[di*3+2]=rand(10.5,19);}
 dustGeo.setAttribute('position',new THREE.BufferAttribute(dustPos,3));
 var dust=new THREE.Points(dustGeo,blackFog(new THREE.PointsMaterial({size:.16,map:glowTex,color:0xffd9a0,
   transparent:true,opacity:.75,depthWrite:false,blending:THREE.AdditiveBlending})));
@@ -1272,7 +1271,7 @@ function pulseEngines(k){
   ship.userData.engines.forEach(function(e){e.scale.set(.62*k,.62*k,1);});
   ship.userData.flames.forEach(function(f){f.scale.set(1,k,1);});
 }
-var ship=buildShip(); ship.scale.setScalar(.51); /* 40% smaller than v1.2 (.85 x .6) */ world.add(ship);
+var ship=buildShip(); ship.scale.setScalar(.306); /* v1.7: another 40% smaller (.51 x .6) */ world.add(ship);
 var shieldMesh=mesh(new THREE.SphereGeometry(1.05,36,24,0,Math.PI),
   new THREE.MeshBasicMaterial({color:0x57e6ff,transparent:true,opacity:.3,
     depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));
@@ -1280,7 +1279,7 @@ shieldMesh.rotation.y=Math.PI/2; shieldMesh.scale.set(1.55,.95,1.3); shieldMesh.
 
 var optionPool=[];
 for(var oi=0;oi<4;oi++){
-  var og=new THREE.Group(); og.scale.setScalar(.82);
+  var og=new THREE.Group(); og.scale.setScalar(.49); /* scaled with the ship */
   og.add(mesh(new THREE.SphereGeometry(.27,30,22),M.hullBlue));
   var oCore=mesh(new THREE.SphereGeometry(.155,24,18),M.canopy,0,0,.13); og.add(oCore);
   var ringO=mesh(new THREE.TorusGeometry(.42,.055,12,40),M.brass); og.add(ringO);
@@ -1394,7 +1393,8 @@ function buildDart(color){
     {depth:.045,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:2}),bodyMat);
   fin.position.z=-.022; g.add(fin);
   var eng=glowSprite(0xff8c3c,.72,.85); eng.position.set(.72,0,0); g.add(eng);
-  var o=enemyBase();o.obj=g;o.bodyMat=bodyMat;o.kind='dart';return o;
+  g.scale.setScalar(.6); /* v1.7: formation ships 40% smaller */
+  var o=enemyBase();o.obj=g;o.bodyMat=bodyMat;o.kind='dart';o.r=.34;return o;
 }
 function buildCarrier(){
   var g=new THREE.Group(); var bodyMat=mat(0xff8a2a,.38,.25,0x993d00,.75,panelTex);
@@ -1729,7 +1729,7 @@ function drawTitlePanel(lines,menu){
     });
   }
   g.font='bold 28px Arial';g.fillStyle='#5d6f9e';
-  g.fillText('BUILD v1.6 · LEFT STICK FLIES · RIGHT TRIGGER FIRES',W/2,H-36);
+  g.fillText('BUILD v1.7 · LEFT STICK FLIES · RIGHT TRIGGER FIRES',W/2,H-36);
   titlePanel.userData.tex.needsUpdate=true;
 }
 var SLOT_NAMES=['SPEED','MISSILE','DOUBLE','LASER','OPTION','SHIELD'];
@@ -1840,9 +1840,9 @@ var G={
   fireT:0,missileT:0,invuln:0,deadT:0,clearT:0,spawnT:1.2,patternI:0,
   bossSpawned:false,extraGiven:false,bannerT:0,capsules:0
 };
-var shipPos={x:-6,y:0,vx:0,vy:0};
+var shipPos={x:-7.2,y:0,vx:0,vy:0};
 var shipHistory=[];
-for(var hi2=0;hi2<220;hi2++)shipHistory.push({x:-6,y:0});
+for(var hi2=0;hi2<220;hi2++)shipHistory.push({x:-7.2,y:0});
 var input={x:0,y:0,fire:false,powerPressed:false,pausePressed:false};
 var keys={};
 function slotOwned(s){
@@ -1928,7 +1928,7 @@ function resetPower(){
 function startStage(stage){
   clearField();applyStage(stage);
   G.stageTime=0;G.spawnT=1.4;G.patternI=0;G.scrollTarget=4.6+G.loop*.25;
-  shipPos.x=-5.2;shipPos.y=0;ship.visible=true;G.invuln=1.6;
+  shipPos.x=-6.2;shipPos.y=0;ship.visible=true;G.invuln=1.6;
   banner(stageNameText(stage).replace('·','—'),2.4);
 }
 function startGameAt(stage,bossDirect){
@@ -1995,7 +1995,7 @@ function activatePower(){
 }
 /* ============================== SPAWNING ============================== */
 function spawnDart(x,y,red,phase){
-  x+=8.5; /* spawn inside the black, emerge through the fade */var d=take(darts);if(!d)return null;
+  x+=12.8; /* spawn inside the black (past x=25.3), emerge through the fade */var d=take(darts);if(!d)return null;
   d.obj.position.set(x,y,0);d.baseY=y;d.t=phase||0;
   d.hp=1;d.vx=-(3.1+G.loop*.3);d.drop=!!red;d.shootT=rand(1.6,3.2);
   d.bodyMat.color.set(red?0xff5a1a:0xc81e3a);
@@ -2004,22 +2004,22 @@ function spawnDart(x,y,red,phase){
   return d;
 }
 function spawnCarrier(x,y){
-  x+=8.5; /* spawn inside the black, emerge through the fade */var c=take(carriers);if(!c)return;
+  x+=12.8; /* spawn inside the black, emerge through the fade */var c=take(carriers);if(!c)return;
   c.obj.position.set(x,y,0);c.baseY=y;c.t=rand(0,TAU);c.hp=3;c.vx=-2.2;c.drop=true;
 }
 function spawnTurret(x,top){
-  x+=8.5; /* spawn inside the black, emerge through the fade */var t=take(turrets);if(!t)return;
-  t.obj.position.set(x,top?4.55:-4.55,-.4);
+  x+=12.8; /* spawn inside the black, emerge through the fade */var t=take(turrets);if(!t)return;
+  t.obj.position.set(x,top?5.46:-5.46,-.4);
   t.obj.rotation.z=top?Math.PI:0;
   t.hp=4;t.shootT=rand(1.2,2.2);t.top=top;
 }
 function spawnPod(x){
-  x+=8.5; /* spawn inside the black, emerge through the fade */var p=take(pods);if(!p)return;
-  p.obj.position.set(x,-4.35,-.3);p.hp=5;p.shootT=rand(1.4,2.4);
+  x+=12.8; /* spawn inside the black, emerge through the fade */var p=take(pods);if(!p)return;
+  p.obj.position.set(x,-5.22,-.3);p.hp=5;p.shootT=rand(1.4,2.4);
 }
 function spawnCruiser(y){
   var c=take(cruisers);if(!c)return;
-  c.obj.position.set(23,y,-.6);c.baseY=y;c.t=0;c.hp=22+G.loop*6;c.shootT=1.6;c.drop=true;
+  c.obj.position.set(29,y,-.6);c.baseY=y;c.t=0;c.hp=22+G.loop*6;c.shootT=1.6;c.drop=true;
 }
 function spawnPillar(top){
   var p=take(pillars);if(!p)return;
@@ -2027,28 +2027,29 @@ function spawnPillar(top){
   p.rock.visible=p.rock2.visible=G.stage===1;
   p.jungle.visible=G.stage===2;
   p.girder.visible=p.stripe.visible=G.stage===3;
-  p.obj.position.set(22.5,top?4.6:-4.6,-.8);
+  p.obj.scale.set(1,1.2,1); /* gate gap grows with the play area */
+  p.obj.position.set(27.5,top?5.52:-5.52,-.8);
   p.obj.rotation.z=top?Math.PI:0;
 }
 function spawnGunship(y){
   var g=take(gunships);if(!g)return;
-  g.obj.position.set(23.5,y,-.5);g.baseY=y;g.t=rand(0,TAU);
+  g.obj.position.set(29.5,y,-.5);g.baseY=y;g.t=rand(0,TAU);
   g.hp=17+G.loop*5;g.shootT=1.8;g.drop=Math.random()<.7;
 }
 function spawnHunter(x,y){
-  x+=8.5;var h=take(hunters);if(!h)return;
+  x+=12.8;var h=take(hunters);if(!h)return;
   h.obj.position.set(x,y,0);h.baseY=y;h.t=rand(0,TAU);
   h.hp=6+G.loop;h.vx=-(3.6+G.loop*.3);h.vy=0;h.shootT=rand(1.6,2.6);
   h.drop=Math.random()<.45;
 }
 function spawnOrb(x,y){
-  x+=8.5;var o=take(orbs);if(!o)return;
+  x+=12.8;var o=take(orbs);if(!o)return;
   o.obj.position.set(x,y,-.3);o.baseY=y;o.t=rand(0,TAU);
   o.hp=9+G.loop*2;o.shield=7+G.loop*2;o.vx=-1.7;o.shootT=rand(1.6,2.4);
   o.drop=true;o.shieldMesh.visible=true;
 }
 function spawnObstacle(x,y){
-  x+=8.5;var o=take(obstacles);if(!o)return;
+  x+=12.8;var o=take(obstacles);if(!o)return;
   o.rockVar.visible=G.stage===1;
   o.jungleVar.visible=G.stage===2;
   o.metalVar.visible=G.stage===3;
@@ -2060,62 +2061,75 @@ function spawnObstacle(x,y){
   o.hp=(G.stage===3?16:11)+G.loop*2;
   o.rotSpeed=rand(-.35,.35);
 }
+/* v1.7: enemies on screen at once cut ~40%. Each pattern spawns roughly
+   three-fifths of its v1.6 count (squadrons 6->4, crossing lines 10->6,
+   escort 4->2, hunters 3->2...), the pattern interval is ~20% longer to
+   offset the longer crossing of the wider window, and a hard cap of 12
+   concurrent enemies backstops the peaks. Variety is untouched: gunship,
+   hunter, orb, cruiser, turrets, pods and carriers all still rotate in,
+   and the red capsule-carriers per cycle are preserved. Spawn heights
+   spread x1.2 to fill the taller play area. */
+var MAX_ON_SCREEN=12;
+function activeEnemyCount(){
+  var n=0;
+  allEnemies.forEach(function(pool){pool.forEach(function(e){if(e.active)n++;});});
+  return n;
+}
 function spawnPattern(){
+  if(activeEnemyCount()>=MAX_ON_SCREEN)return; /* density cap */
   var i=G.patternI++,stage=G.stage;
   var kind=i%12;
   if(kind===0){ /* sine squadron, last one red = capsule, obstacle to dodge */
-    var y=rand(-2.4,2.4);
-    for(var k=0;k<6;k++)spawnDart(13+k*1.5,y,k===5,k*.55);
-    spawnObstacle(15,y>0?-3:3);
+    var y=rand(-2.9,2.9);
+    for(var k=0;k<4;k++)spawnDart(13+k*1.7,y,k===3,k*.55);
+    spawnObstacle(15,y>0?-3.6:3.6);
   }else if(kind===1){
-    spawnCarrier(13.5,rand(-2.6,2.6));
-    spawnDart(14.5,rand(-3,3),false,0);spawnDart(15.5,rand(-3,3),false,2);
-    spawnDart(16.5,rand(-3,3),true,4);
-    if(G.stageTime>16)spawnHunter(15,rand(-3,3));
+    spawnCarrier(13.5,rand(-3.1,3.1));
+    spawnDart(14.5,rand(-3.6,3.6),false,0);
+    spawnDart(16,rand(-3.6,3.6),true,4);
+    if(G.stageTime>16)spawnHunter(15,rand(-3.6,3.6));
   }else if(kind===2){
-    spawnTurret(13.5,false);spawnTurret(16.5,true);spawnTurret(19.5,false);
-    if(stage===3)spawnTurret(22,true);
+    spawnTurret(13.5,false);spawnTurret(17.5,true);
+    if(stage===3)spawnTurret(21,false);
     spawnObstacle(15.5,0);
   }else if(kind===3){ /* two crossing lines */
-    for(var a=0;a<5;a++){spawnDart(13+a*1.4,3.4-a*.55,false,a);
-                         spawnDart(13+a*1.4,-3.4+a*.55,a===4,a+3);}
+    for(var a=0;a<3;a++){spawnDart(13+a*1.6,4.1-a*.8,false,a);
+                         spawnDart(13+a*1.6,-4.1+a*.8,a===2,a+3);}
   }else if(kind===4){
-    spawnPod(13.5);spawnPod(17);spawnPod(20.5);
-    if(stage===2)spawnPod(15.2); /* jungle floor bites */
-    spawnCarrier(15,rand(1.5,3));
+    spawnPod(13.5);spawnPod(18);
+    spawnCarrier(15,rand(1.8,3.6));
   }else if(kind===5){ /* heavy unit */
-    if(G.stageTime>20)spawnGunship(rand(-1.6,1.6));
-    else{spawnCarrier(13.5,0);spawnDart(14.5,2.4,false,1);
-      spawnDart(14.5,-2.4,false,4);spawnDart(15.8,0,true,2);}
-    spawnObstacle(14.5,rand(-3,3));
+    if(G.stageTime>20)spawnGunship(rand(-1.9,1.9));
+    else{spawnCarrier(13.5,0);spawnDart(14.5,2.9,false,1);
+      spawnDart(15.8,-2.9,true,2);}
+    spawnObstacle(14.5,rand(-3.6,3.6));
   }else if(kind===6){ /* pillar gate — thread the gap for the capsule */
     var topFirst=Math.random()<.5;
     spawnPillar(topFirst);spawnPillar(!topFirst);
     spawnCarrier(16,0);
   }else if(kind===7){
-    for(var b=0;b<7;b++)spawnDart(13+b*1.3,Math.sin(b*1.1)*2.9,b===6,b*.7);
+    for(var b=0;b<4;b++)spawnDart(13+b*1.6,Math.sin(b*1.1)*3.5,b===3,b*.7);
     spawnTurret(18,Math.random()<.5);
-    spawnObstacle(16.5,rand(-2.8,2.8));
+    spawnObstacle(16.5,rand(-3.4,3.4));
   }else if(kind===8){ /* hunters track your height — keep moving */
-    spawnHunter(13,2.6);spawnHunter(15.5,-2.6);spawnHunter(18,0);
-    spawnDart(14,rand(-3,3),true,1);
+    spawnHunter(13,3.1);spawnHunter(16,-3.1);
+    spawnDart(14,rand(-3.6,3.6),true,1);
   }else if(kind===9){ /* shielded orb with an escort */
-    spawnOrb(14,rand(-1.8,1.8));
-    for(var e=0;e<4;e++)spawnDart(13.5+e*1.4,(e%2?2.9:-2.9),e===3,e*1.3);
+    spawnOrb(14,rand(-2.2,2.2));
+    for(var e=0;e<2;e++)spawnDart(13.5+e*1.7,(e?-3.5:3.5),e===1,e*1.3);
   }else if(kind===10){ /* obstacle field — pick your line through */
-    spawnObstacle(13.5,-2.9);spawnObstacle(16.5,2.7);spawnObstacle(19.5,-.4);
-    spawnCarrier(18,2.2);
-    if(stage===2)spawnPod(15);
+    spawnObstacle(13.5,-3.5);spawnObstacle(17.5,3.2);
+    spawnCarrier(18,2.6);
   }else{ /* cruiser / gunship finale to the cycle */
-    if(G.stageTime>24&&i%24===11)spawnCruiser(rand(-1.6,1.6));
-    else if(G.stageTime>14)spawnGunship(rand(-1.8,1.8));
-    else{spawnCarrier(13.5,rand(-2,2));spawnHunter(15,rand(-3,3));}
+    if(G.stageTime>24&&i%24===11)spawnCruiser(rand(-1.9,1.9));
+    else if(G.stageTime>14)spawnGunship(rand(-2.2,2.2));
+    else{spawnCarrier(13.5,rand(-2.4,2.4));spawnHunter(15,rand(-3.6,3.6));}
     if(stage===3)spawnTurret(16,false);else spawnPod(16.5);
   }
 }
 function spawnBoss(){
   G.bossSpawned=true;G.scrollTarget=1.1;
-  boss.visible=true;boss.position.set(26,0,-.5);
+  boss.visible=true;boss.position.set(30,0,-.5);
   bossState.active=true;bossState.entered=false;bossState.t=0;bossState.attackI=0;
   bossState.maxHp=bossState.hp=[0,360,460,560][G.stage]+G.loop*70;
   bossState.shootT=2.2;bossState.plateOpen=1;updateBossBar();
@@ -2128,23 +2142,23 @@ function fireFrom(x,y){
   if(G.weapon==='laser'){
     var l=take(bullets);if(!l)return;
     l.obj.geometry=laserGeo;l.obj.material.color.set(0x57e6ff);
-    l.obj.position.set(x+2.2,y,0);l.vx=30;l.vy=0;l.pierce=true;l.laser=true;l.life=1.1;
+    l.obj.position.set(x+1.6,y,0);l.vx=30;l.vy=0;l.pierce=true;l.laser=true;l.life=1.1;
     SFX.laser();
   }else{
     var b=take(bullets);if(!b)return;
     b.obj.geometry=bulletGeo;b.obj.material.color.set(0xffe27a);
-    b.obj.position.set(x+1.85,y,0);b.vx=26;b.vy=0;b.pierce=false;b.laser=false;b.life=1.2;
+    b.obj.position.set(x+1.1,y,0);b.vx=26;b.vy=0;b.pierce=false;b.laser=false;b.life=1.2;
     if(G.weapon==='double'){
       var d=take(bullets);
       if(d){d.obj.geometry=bulletGeo;d.obj.material.color.set(0xffe27a);
-        d.obj.position.set(x+1.0,y+.35,0);d.vx=19;d.vy=13;d.pierce=false;d.laser=false;d.life=1.2;}
+        d.obj.position.set(x+.65,y+.25,0);d.vx=19;d.vy=13;d.pierce=false;d.laser=false;d.life=1.2;}
     }
     SFX.shoot();
   }
 }
 function fireMissile(x,y){
   var m=take(missiles);if(!m)return;
-  m.obj.position.set(x+.2,y-.4,0);m.vx=7;m.vy=-3.5;m.life=2.6;
+  m.obj.position.set(x+.15,y-.3,0);m.vx=7;m.vy=-3.5;m.life=2.6;
 }
 function enemyShoot(x,y,speed,spread,offset){
   var dx=shipPos.x-x,dy=shipPos.y-y,len=Math.hypot(dx,dy)||1;
@@ -2217,7 +2231,7 @@ function playerDie(){
 function respawnOrGameOver(){
   if(G.lives<0){gameOver();return;}
   resetPower(); /* classic rules: death costs everything */
-  shipPos.x=-5.2;shipPos.y=0;ship.visible=true;G.invuln=2.4;
+  shipPos.x=-6.2;shipPos.y=0;ship.visible=true;G.invuln=2.4;
   eBullets.forEach(release);
   G.state='playing';refreshHud();
 }
@@ -2247,7 +2261,7 @@ function updateScenery(dt){
   var dp=dustGeo.attributes.position.array;
   for(var i=0;i<DUST_N;i++){
     dp[i*3]-=(s*2.6+3)*dt;
-    if(dp[i*3]<-14){dp[i*3]=14;dp[i*3+1]=rand(-7,7);dp[i*3+2]=rand(10.5,19);}
+    if(dp[i*3]<-16.8){dp[i*3]=16.8;dp[i*3+1]=rand(-8.4,8.4);dp[i*3+2]=rand(10.5,19);}
   }
   dustGeo.attributes.position.needsUpdate=true;
   /* huge background: barely moves — that contrast IS the scale */
@@ -2287,8 +2301,8 @@ function updateShip(dt){
   var speed=6.2+G.speedLv*1.15;
   var tx=input.x,ty=input.y;
   shipPos.vx=tx*speed;shipPos.vy=ty*speed;
-  shipPos.x=clamp(shipPos.x+shipPos.vx*dt,-8.6,5.2);
-  shipPos.y=clamp(shipPos.y+shipPos.vy*dt,-4.25,4.25);
+  shipPos.x=clamp(shipPos.x+shipPos.vx*dt,-10.0,6.6);
+  shipPos.y=clamp(shipPos.y+shipPos.vy*dt,-5.1,5.1);
   var bob=Math.sin(performance.now()*.004)*.05;
   ship.position.set(shipPos.x,shipPos.y+bob,0);
   /* eased attitude: the nose NEVER pitches forward/back — the fuselage
@@ -2334,23 +2348,23 @@ function updateProjectiles(dt){
   bullets.forEach(function(b){
     if(!b.active)return;
     b.life-=dt;b.obj.position.x+=b.vx*dt;b.obj.position.y+=b.vy*dt;
-    if(b.life<=0||b.obj.position.x>23||b.obj.position.y>9.5)release(b);
+    if(b.life<=0||b.obj.position.x>27||b.obj.position.y>11.4)release(b);
   });
   missiles.forEach(function(m){
     if(!m.active)return;
     m.life-=dt;
     m.vy-=16*dt;m.vx=Math.min(m.vx+14*dt,13);
     m.obj.position.x+=m.vx*dt;m.obj.position.y+=m.vy*dt;
-    if(m.obj.position.y<-4.35){m.obj.position.y=-4.35;m.vy=0;} /* skim the ground */
+    if(m.obj.position.y<-5.22){m.obj.position.y=-5.22;m.vy=0;} /* skim the ground */
     m.obj.rotation.z=Math.atan2(m.vy,m.vx);
     if(Math.random()<.7)burst(m.obj.position.x-.3,m.obj.position.y,0,0xffa03c,1,1.2,.35);
-    if(m.life<=0||m.obj.position.x>23){explode(m.obj.position.x,m.obj.position.y,false);release(m);}
+    if(m.life<=0||m.obj.position.x>27){explode(m.obj.position.x,m.obj.position.y,false);release(m);}
   });
   eBullets.forEach(function(b){
     if(!b.active)return;
     b.life-=dt;b.obj.position.x+=b.vx*dt;b.obj.position.y+=b.vy*dt;
     var p=b.obj.position;
-    if(b.life<=0||p.x<-23||p.x>23||Math.abs(p.y)>10)release(b);
+    if(b.life<=0||p.x<-27||p.x>27||Math.abs(p.y)>12)release(b);
   });
   capsules.forEach(function(c){
     if(!c.active)return;
@@ -2358,7 +2372,7 @@ function updateProjectiles(dt){
     c.obj.position.x-=G.scroll*.72*dt;
     c.obj.position.y+=Math.sin(c.t)*1.1*dt;
     c.ring.rotation.x+=dt*2.6;c.ring.rotation.y+=dt*1.8;
-    if(c.obj.position.x<-23)release(c);
+    if(c.obj.position.x<-27)release(c);
   });
 }
 function updateEnemies(dt){
@@ -2370,18 +2384,18 @@ function updateEnemies(dt){
     d.obj.position.y=d.baseY+Math.sin(d.t)*1.15;
     d.obj.rotation.z=Math.cos(d.t)*.35;
     d.shootT-=dt;
-    if(d.shootT<=0&&d.obj.position.x<10&&d.obj.position.x>shipPos.x){
+    if(d.shootT<=0&&d.obj.position.x<12&&d.obj.position.x>shipPos.x){
       d.shootT=rand(2.4,3.6)/diff;
       if(Math.random()<.55)enemyShoot(d.obj.position.x,d.obj.position.y,5.2*diff,1);
     }
-    if(d.obj.position.x<-23)release(d);
+    if(d.obj.position.x<-27)release(d);
   });
   carriers.forEach(function(c){
     if(!c.active)return;
     c.t+=dt*2;c.obj.position.x+=c.vx*dt;
     c.obj.position.y=c.baseY+Math.sin(c.t)*.55;
     c.ring.rotation.x+=dt*2;c.ring.rotation.y+=dt*1.4;
-    if(c.obj.position.x<-23)release(c);
+    if(c.obj.position.x<-27)release(c);
   });
   turrets.forEach(function(t){
     if(!t.active)return;
@@ -2390,48 +2404,48 @@ function updateEnemies(dt){
     var ang=Math.atan2(t.top?-dy:dy,t.top?-dx:dx);
     t.barrel.rotation.z=ang;
     t.shootT-=dt;
-    if(t.shootT<=0&&t.obj.position.x<11&&t.obj.position.x>-10.5){
+    if(t.shootT<=0&&t.obj.position.x<13.2&&t.obj.position.x>-12.6){
       t.shootT=rand(1.7,2.5)/diff;
       enemyShoot(t.obj.position.x,t.obj.position.y+(t.top?-.4:.4),5.6*diff,1);
     }
-    if(t.obj.position.x<-23)release(t);
+    if(t.obj.position.x<-27)release(t);
   });
   pods.forEach(function(p){
     if(!p.active)return;
     p.obj.position.x-=G.scroll*dt;
     p.shootT-=dt;
-    if(p.shootT<=0&&p.obj.position.x<11&&p.obj.position.x>-10.5){
+    if(p.shootT<=0&&p.obj.position.x<13.2&&p.obj.position.x>-12.6){
       p.shootT=rand(2.0,2.9)/diff;
       enemyShoot(p.obj.position.x,p.obj.position.y+.6,5.0*diff,3);
     }
-    if(p.obj.position.x<-23)release(p);
+    if(p.obj.position.x<-27)release(p);
   });
   cruisers.forEach(function(c){
     if(!c.active)return;
     c.t+=dt;
-    if(c.obj.position.x>6.4)c.obj.position.x-=2.1*dt;
+    if(c.obj.position.x>7.7)c.obj.position.x-=2.1*dt;
     else c.obj.position.x-=G.scroll*.32*dt;
     c.obj.position.y=c.baseY+Math.sin(c.t*.9)*.7;
     c.shootT-=dt;
-    if(c.shootT<=0&&c.obj.position.x<14.5){
+    if(c.shootT<=0&&c.obj.position.x<17.4){
       c.shootT=1.9/diff;
       enemyShoot(c.obj.position.x-1.8,c.obj.position.y-.4,5.4*diff,3);
     }
-    if(c.obj.position.x<-24)release(c);
+    if(c.obj.position.x<-28)release(c);
   });
   gunships.forEach(function(g){
     if(!g.active)return;
     g.t+=dt;
-    if(g.obj.position.x>7.4)g.obj.position.x-=1.7*dt;   /* lumber in, then hold */
+    if(g.obj.position.x>8.9)g.obj.position.x-=1.7*dt;   /* lumber in, then hold */
     else g.obj.position.x-=G.scroll*.16*dt;
     g.obj.position.y=g.baseY+Math.sin(g.t*.8)*.65;
     g.obj.rotation.z=Math.sin(g.t*.8)*.06;
     g.shootT-=dt;
-    if(g.shootT<=0&&g.obj.position.x<13){
+    if(g.shootT<=0&&g.obj.position.x<15.6){
       g.shootT=2.3/diff;
       enemyShoot(g.obj.position.x-2.4,g.obj.position.y,5.2*diff,5);
     }
-    if(g.obj.position.x<-24)release(g);
+    if(g.obj.position.x<-28)release(g);
   });
   hunters.forEach(function(h){
     if(!h.active)return;
@@ -2441,16 +2455,16 @@ function updateEnemies(dt){
     var dy=shipPos.y-hp.y;
     h.vy+=clamp(dy*2.6,-7,7)*dt*2.2;
     h.vy=clamp(h.vy,-4.6,4.6);
-    var lunging=Math.abs(dy)<.8&&hp.x>shipPos.x+1&&hp.x<11;
+    var lunging=Math.abs(dy)<.8&&hp.x>shipPos.x+1&&hp.x<13.2;
     hp.x+=(h.vx-(lunging?3.4:0))*dt;
-    hp.y=clamp(hp.y+h.vy*dt,-4.4,4.4);
+    hp.y=clamp(hp.y+h.vy*dt,-5.28,5.28);
     h.obj.rotation.z=clamp(h.vy*.14,-.55,.55)+(lunging?Math.sin(h.t*22)*.05:0);
     h.shootT-=dt;
-    if(h.shootT<=0&&hp.x<11&&hp.x>shipPos.x){
+    if(h.shootT<=0&&hp.x<13.2&&hp.x>shipPos.x){
       h.shootT=rand(2.2,3.1)/diff;
       if(Math.random()<.6)enemyShoot(hp.x-.9,hp.y,5.6*diff,1);
     }
-    if(hp.x<-23)release(h);
+    if(hp.x<-27)release(h);
   });
   orbs.forEach(function(o){
     if(!o.active)return;
@@ -2461,11 +2475,11 @@ function updateEnemies(dt){
     o.ringB.rotation.y-=dt*2.9;o.ringB.rotation.z+=dt*1.2;
     if(o.shield>0)o.shieldMat.opacity=.24+Math.sin(o.t*7)*.1+(o.flash>0?.3:0);
     o.shootT-=dt;
-    if(o.shootT<=0&&o.obj.position.x<12&&o.obj.position.x>shipPos.x){
+    if(o.shootT<=0&&o.obj.position.x<14.4&&o.obj.position.x>shipPos.x){
       o.shootT=2.4/diff;
       enemyShoot(o.obj.position.x-.8,o.obj.position.y,5.1*diff,3);
     }
-    if(o.obj.position.x<-23)release(o);
+    if(o.obj.position.x<-27)release(o);
   });
   obstacles.forEach(function(o){
     if(!o.active)return;
@@ -2475,12 +2489,12 @@ function updateEnemies(dt){
     if(o.rockVar.visible||o.jungleVar.visible)o.obj.rotation.z+=o.rotSpeed*dt;
     else o.obj.rotation.z=Math.sin(o.t*.9)*.07;
     if(o.flash>0)o.flash-=dt;
-    if(o.obj.position.x<-23)release(o);
+    if(o.obj.position.x<-27)release(o);
   });
   pillars.forEach(function(p){
     if(!p.active)return;
     p.obj.position.x-=G.scroll*dt;
-    if(p.obj.position.x<-23)release(p);
+    if(p.obj.position.x<-27)release(p);
   });
   /* hit flash decay */
   allEnemies.forEach(function(pool){pool.forEach(function(e){
@@ -2495,11 +2509,11 @@ function updateBoss(dt){
   var enraged=frac<.35;
   if(!bossState.entered){
     boss.position.x-=3.2*dt;
-    if(boss.position.x<=6.7){boss.position.x=6.7;bossState.entered=true;}
+    if(boss.position.x<=8.0){boss.position.x=8.0;bossState.entered=true;}
   }else{
-    boss.position.y=Math.sin(bossState.t*(enraged?.85:.55))*(enraged?2.1:1.7);
+    boss.position.y=Math.sin(bossState.t*(enraged?.85:.55))*(enraged?2.5:2.0);
     /* enraged: lunges toward the player between volleys */
-    boss.position.x=6.7+Math.sin(bossState.t*.3)*.5-
+    boss.position.x=8.0+Math.sin(bossState.t*.3)*.5-
       (enraged?Math.max(0,Math.sin(bossState.t*.95))*1.5:0);
   }
   bossRing.rotation.z+=dt*.7;bossRing2.rotation.z-=dt*.45;
@@ -2543,8 +2557,10 @@ function updateBoss(dt){
       enemyShoot(bx,by,6.3*diff,3,0);
       enemyShoot(bx,by,6.3*diff,3,.2);
     }else if(frac>.35){ /* summon hunters / darts */
-      spawnHunter(7.5,by+2.6);spawnHunter(7.5,by-2.6);
-      if(Math.random()<.5)spawnDart(8,by,Math.random()<.35,0);
+      if(activeEnemyCount()<10){ /* summons emerge from the black, capped too */
+        spawnHunter(12.5,by+3.1);spawnHunter(12.5,by-3.1);
+        if(Math.random()<.5)spawnDart(13,by,Math.random()<.35,0);
+      }
     }else{ /* enraged spiral */
       for(var j=0;j<9;j++){
         var sb=take(eBullets);if(!sb)break;
@@ -2633,13 +2649,13 @@ function updateCollisions(){
   /* enemy bullets / bodies / pillars vs ship */
   eBullets.forEach(function(b){
     if(!b.active)return;
-    if(dist2(sx,sy,b.obj.position.x,b.obj.position.y)<.3){
+    if(dist2(sx,sy,b.obj.position.x,b.obj.position.y)<.18){
       release(b);playerDie();
     }
   });
   allEnemies.forEach(function(pool){pool.forEach(function(e){
     if(!e.active||G.state!=='playing')return;
-    var r=e.r+.42;
+    var r=e.r+.28;
     if(dist2(sx,sy,e.obj.position.x,e.obj.position.y)<r*r){
       if(e.kind!=='cruiser')killEnemy(e);
       playerDie();
@@ -2648,14 +2664,14 @@ function updateCollisions(){
   pillars.forEach(function(p){
     if(!p.active||G.state!=='playing')return;
     var px=p.obj.position.x;
-    var tipY=p.top?1.9:-1.9;
-    if(Math.abs(sx-px)<.95&&((p.top&&sy>tipY)||(!p.top&&sy<tipY))){
+    var tipY=p.top?2.28:-2.28;
+    if(Math.abs(sx-px)<.9&&((p.top&&sy>tipY)||(!p.top&&sy<tipY))){
       playerDie();
     }
   });
   obstacles.forEach(function(o){
     if(!o.active||G.state!=='playing')return;
-    var orr=o.r+.4;
+    var orr=o.r+.27;
     if(dist2(sx,sy,o.obj.position.x,o.obj.position.y)<orr*orr)playerDie();
   });
   if(bossState.active&&dist2(sx,sy,boss.position.x,boss.position.y)<8.4)playerDie();
@@ -2872,7 +2888,7 @@ function frame(now){
         if(G.stageTime>=74)spawnBoss();
         else{G.spawnT-=dt;
           if(G.spawnT<=0){spawnPattern();
-            G.spawnT=Math.max(1.6,2.65-G.stageTime*.012)/ (1+G.loop*.08);}}
+            G.spawnT=Math.max(1.95,3.2-G.stageTime*.014)/ (1+G.loop*.08);}}
       }
       updateShip(dt);
       updateEnemies(dt);
@@ -2893,15 +2909,15 @@ function frame(now){
     }else if(G.state==='title'||G.state==='gameover'){
       /* attract mode: ship cruises the volcano while the title is up */
       ship.visible=true;
-      shipPos.x=-5.5+Math.sin(now*.0004)*1.2;
-      shipPos.y=Math.sin(now*.0009)*1.5;
+      shipPos.x=-6.6+Math.sin(now*.0004)*1.44;
+      shipPos.y=Math.sin(now*.0009)*1.8;
       ship.position.set(shipPos.x,shipPos.y,0);
       ship.rotation.x=Math.cos(now*.0009)*.3;
       ship.rotation.z=0;   /* nose stays level, even on the title screen */
       shipAnim.wing=Math.cos(now*.0009)*.16;
       applyWingTilt();
       pulseEngines(1.05+Math.sin(now*.03)*.18);
-      if(Math.random()<dt*1.4)spawnDart(13,rand(-3,3),Math.random()<.25,rand(0,TAU));
+      if(Math.random()<dt*.84)spawnDart(13,rand(-3.6,3.6),Math.random()<.25,rand(0,TAU));
       updateEnemies(dt);
       darts.forEach(function(d){if(d.active&&d.obj.position.x<shipPos.x+2)release(d);});
     }
@@ -2927,7 +2943,7 @@ function frame(now){
   renderer.render(scene,camera);
 }
 applyStage(1);
-ship.position.set(-5.5,0,0);
+ship.position.set(-6.6,0,0);
 refreshHud();
 if(!navigator.xr)$('vrBtn').textContent='ENTER VR (QUEST BROWSER)';
 renderer.setAnimationLoop(frame);
